@@ -330,7 +330,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
 
     <div id="admPanel" class="hidden">
       <div class="note" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-        <span>✅ Modo admin ativo. Você pode editar e excluir.</span>
+        <span>✅ Modo admin ativo neste aparelho. <span id="admTempo" style="font-weight:600"></span></span>
         <button class="btn sm" id="admSair">Bloquear</button>
       </div>
       <div class="grid two" style="margin-top:0">
@@ -1068,9 +1068,33 @@ $("#fAdmLogin").onsubmit=async e=>{
     catch(x){ err.textContent="Não foi possível criar a senha ("+(x&&x.code||"erro")+")."; return; }
     toast("Senha de admin criada");
   } else if(!(await senhaOk(S.adminCfg,f.senha.value))){ err.textContent="Senha incorreta."; f.senha.value=""; f.senha.focus(); return; }
-  f.reset(); S.admin=true; render(); fillConfig();
+  f.reset(); S.admin=true; admAtividade(); render(); fillConfig();
 };
-$("#admSair").onclick=()=>{ S.admin=false; render(); toast("Modo admin bloqueado"); };
+/* bloqueio automático do admin: 5 min sem uso, ao sair do app/aba, ou ao fechar */
+const ADM_MAX_MS = 5*60*1000;
+let admUltimo = 0;
+function admAtividade(){ if(S.admin) admUltimo = Date.now(); }
+function admBloquear(motivo){
+  if(!S.admin) return;
+  S.admin=false;
+  document.querySelectorAll(".ov.on").forEach(o=>o.classList.remove("on"));
+  render(); toast(motivo||"Modo admin bloqueado");
+}
+["click","keydown","touchstart","input"].forEach(ev=>document.addEventListener(ev,admAtividade,{passive:true,capture:true}));
+setInterval(()=>{
+  if(!S.admin) return;
+  const resta = ADM_MAX_MS - (Date.now()-admUltimo);
+  if(resta<=0) return admBloquear("Admin bloqueado por 5 minutos sem uso");
+  const m=Math.floor(resta/60000), s=Math.floor(resta%60000/1000);
+  const el=$("#admTempo"); if(el) el.textContent = `Bloqueia sozinho em ${m}:${String(s).padStart(2,"0")} sem uso.`;
+},1000);
+// escolher foto/arquivo no celular "sai" do app por um instante: isso não bloqueia
+let escolhendoArquivo=false;
+document.addEventListener("click",e=>{ if(e.target.closest('input[type=file]')){ escolhendoArquivo=true; setTimeout(()=>escolhendoArquivo=false,120000); } },true);
+document.addEventListener("change",e=>{ if(e.target.matches('input[type=file]')) setTimeout(()=>escolhendoArquivo=false,1500); },true);
+document.addEventListener("visibilitychange",()=>{ if(document.hidden && !escolhendoArquivo) admBloquear("Admin bloqueado ao sair do app"); });
+window.addEventListener("pagehide",()=>admBloquear());
+$("#admSair").onclick=()=>admBloquear("Modo admin bloqueado");
 $("#fAdmSenha").onsubmit=async e=>{
   e.preventDefault(); const f=e.target, err=$("#admSenhaErro"); err.textContent="";
   if(!(await senhaOk(S.adminCfg,f.atual.value))){ err.textContent="Senha atual incorreta."; return; }
