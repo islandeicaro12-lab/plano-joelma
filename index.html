@@ -434,7 +434,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
   <h3 id="pgTitle">Registrar pagamento</h3>
   <div id="pgPix"></div>
   <form id="fPag" class="fg">
-    <label class="f full" id="pgMesBox">📅 Mês de referência (qual mês está pagando)<select id="pgMes"></select></label>
+    <label class="f full" id="pgMesBox">📅 Mês de referência (qual mensalidade está sendo paga)<select id="pgMes"></select></label>
     <label class="f full">Seu nome<select name="membro" id="pgMembro" required></select></label>
     <label class="f">Valor pago (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
     <label class="f">Data do pagamento<input name="data" type="date" required></label>
@@ -529,10 +529,13 @@ function prazoTxt(k){ const d=diasPara(k), v=fmtData(isoData(vencData(k)));
   if(d>1) return `vence ${v} · faltam ${d} dias`; if(d===1) return `vence amanhã (${v})`; if(d===0) return `vence hoje (${v})`;
   return `venceu ${v} · há ${-d} dia${d===-1?"":"s"}`; }
 const vencido = k => diasPara(k) < 0;
+/* mês cuja mensalidade vence antes da data de início do plano: não conta como devido */
+const antesDoInicio = k => !!S.config.dataInicio && isoData(vencData(k)) < S.config.dataInicio;
 function situacao(k,id){
   const p=pagDe(k,id);
   if(p && p.pago) return {cls:"b-ok", txt:"Pago"};
   if(p && p.recusado) return {cls:"b-bad", txt:"Recusado"};
+  if(antesDoInicio(k)) return {cls:"b-n", txt:"Antes do início"};
   const d=diasPara(k), px=Number(S.config.diasProximo??3), pe=Number(S.config.diasAguardando??10);
   if(d<0) return {cls:"b-bad", txt:"Em atraso"};
   if(d<=px) return {cls:"b-prox", txt:"Próximo do vencimento"};
@@ -551,8 +554,8 @@ function resumo(k){
 function mesPadrao(){
   const hoje=mesKey(new Date()), ant=addMes(hoje,-1);
   // se um mês já vencido teve pagamentos registrados mas ainda falta alguém, continua mostrando ele (em atraso)
-  for(const k of [addMes(hoje,-2),ant,hoje]){ if(diasPara(k)<0){ const r=resumo(k); if(r.nPago>0 && r.nPago<r.n) return k; } }
-  for(const k of [ant,hoje,addMes(hoje,1)]) if(diasPara(k)>=0) return k;
+  for(const k of [addMes(hoje,-2),ant,hoje]){ if(!antesDoInicio(k) && diasPara(k)<0){ const r=resumo(k); if(r.nPago>0 && r.nPago<r.n) return k; } }
+  for(let i=-1;i<=14;i++){ const k=addMes(hoje,i); if(!antesDoInicio(k) && diasPara(k)>=0) return k; }
   return hoje;
 }
 function render(){
@@ -568,7 +571,8 @@ function renderPainel(){
   const nomeMes=mesNome(S.mes).split(" ")[0];
   $("#cTit").innerHTML = `Mensalidade de <b>${esc(nomeMes)}</b>`;
   const pend=r.n-r.nPago;
-  if(r.n && !pend){ $("#cPrazo").textContent="Tudo pago 🎉"; $("#cPrazoSub").textContent=`Todos os ${r.n} membros pagaram. Vencimento em ${venc}.`; }
+  if(antesDoInicio(S.mes)){ $("#cPrazo").textContent="Antes do início do plano"; $("#cPrazoSub").textContent=`O plano começa em ${fmtData(S.config.dataInicio)}. Este mês não tem cobrança.`; }
+  else if(r.n && !pend){ $("#cPrazo").textContent="Tudo pago 🎉"; $("#cPrazoSub").textContent=`Todos os ${r.n} membros pagaram. Vencimento em ${venc}.`; }
   else if(d>1){ $("#cPrazo").textContent=`Faltam ${d} dias`; $("#cPrazoSub").textContent=`Vence em ${venc}. ${pend} ${pend===1?"pessoa ainda não pagou":"pessoas ainda não pagaram"}.`; }
   else if(d===1){ $("#cPrazo").textContent="Vence amanhã"; $("#cPrazoSub").textContent=`Vencimento em ${venc}. ${pend} ainda não ${pend===1?"pagou":"pagaram"}.`; }
   else if(d===0){ $("#cPrazo").textContent="Vence hoje"; $("#cPrazoSub").textContent=`${pend} ainda não ${pend===1?"pagou":"pagaram"}.`; }
@@ -589,7 +593,7 @@ function renderPainel(){
 
   // aviso de atraso do mês anterior
   const kAnt=addMes(S.mes,-1), ra=resumo(kAnt), av=$("#cAviso");
-  if(diasPara(kAnt)<0 && ra.nPago>0 && ra.nPago<ra.n){ av.textContent=`⚠ ${ra.n-ra.nPago} ${ra.n-ra.nPago===1?"pessoa ainda não pagou":"pessoas ainda não pagaram"} a mensalidade de ${mesNome(kAnt).split(" ")[0]}.`; av.classList.remove("hidden"); }
+  if(!antesDoInicio(kAnt) && diasPara(kAnt)<0 && ra.nPago>0 && ra.nPago<ra.n){ av.textContent=`⚠ ${ra.n-ra.nPago} ${ra.n-ra.nPago===1?"pessoa ainda não pagou":"pessoas ainda não pagaram"} a mensalidade de ${mesNome(kAnt).split(" ")[0]}.`; av.classList.remove("hidden"); }
   else av.classList.add("hidden");
 
   $("#dPeople").innerHTML = at.length ? at.map(m=>{
@@ -914,6 +918,7 @@ $("#fMembro").onsubmit=async e=>{
 /* pagamentos */
 let pagMembro=null;
 let pagViaAdmin=false;
+let pagOrigem=null; // admin editando um pagamento existente: {mes, id} de onde ele está hoje
 let pagX=null; // id da cobrança extra (null = mensalidade)
 let pagMes=S.mes; // mês de referência da mensalidade
 const ctxExtra = () => pagX ? S.extras.find(e=>e.id===pagX) : null;
@@ -929,12 +934,14 @@ function abrirPag(id,viaAdmin){
   pagViaAdmin=!!(viaAdmin&&S.admin);
   const f=$("#fPag"); f.reset();
   pagMes=S.mes;
-  const meses=[]; for(let i=-12;i<=3;i++) meses.push(addMes(mesKey(new Date()),i));
+  pagOrigem = (pagViaAdmin && !pagX && id && pagDe(S.mes,id)) ? {mes:S.mes, id} : null;
+  let meses=[]; for(let i=-12;i<=3;i++) meses.push(addMes(mesKey(new Date()),i));
+  if(!pagViaAdmin){ meses=meses.filter(k=>!antesDoInicio(k)); if(antesDoInicio(pagMes)) pagMes=mesPadrao(); }
   if(!meses.includes(pagMes)) meses.push(pagMes);
   meses.sort().reverse();
   $("#pgMes").innerHTML = meses.map(k=>`<option value="${k}"${k===pagMes?" selected":""}>${esc(mesNome(k).replace(/^./,c=>c.toUpperCase()))}</option>`).join("");
   $("#pgMesBox").classList.toggle("hidden",!!pagX);
-  $("#pgMes").disabled = pagViaAdmin;
+  $("#pgMes").disabled = false;
   $("#pgMembro").disabled = pagViaAdmin;
   listarMembrosPag(id||null);
   preencherPag(id||null);
@@ -949,7 +956,8 @@ function listarMembrosPag(id){
 }
 function preencherPag(id){
   const f=$("#fPag"); pagMembro=id;
-  const m=id?S.membros.find(x=>x.id===id):null, p=id?ctxPag(id):null;
+  const m=id?S.membros.find(x=>x.id===id):null;
+  const p=id ? (ctxPag(id) || (pagOrigem && pagOrigem.id===id && !pagX ? pagDe(pagOrigem.mes,id) : null)) : null;
   $("#pgTitle").textContent = m ? `Pagamento de ${m.nome.split(" ")[0]} — ${ctxNome()}` : `Enviar comprovante — ${ctxNome()}`;
   f.valor.value = p&&(p.pago||p.recusado) ? p.valor : ctxCota().toFixed(2);
   f.data.value = p&&p.data ? p.data : hojeISO();
@@ -961,6 +969,7 @@ function preencherPag(id){
   const save=$("#pgSave"); save.disabled=!m;
   $("#pgUpNote").textContent = assets ? "Anexe a foto (é reduzida automaticamente) ou um PDF de até 700 KB." : "O envio de arquivos não está disponível para o seu acesso.";
   if(!m) return;
+  if(pagOrigem && pagOrigem.id===id && pagOrigem.mes!==pagMes) $("#pgErro").innerHTML=`<span style="color:var(--teal)">↪ Este pagamento será movido de ${esc(mesNome(pagOrigem.mes))} para ${esc(mesNome(pagMes))}.</span>`;
   if(!pagViaAdmin && p && p.pago && p.comprovanteId){ $("#pgErro").textContent=ctxJa(); save.disabled=true; return; }
   if(!m.senhaHash && !pagViaAdmin){ $("#pgErro").textContent="Este membro ainda não tem senha. Peça ao admin para criar uma (Admin → Membros → Editar)."; save.disabled=true; $("#pgSenhaBox").classList.add("hidden"); f.senha.required=false; }
 }
@@ -970,7 +979,10 @@ $("#btnPainelComp").onclick=()=>{ pagX=null; abrirPag(null,false); };
 $("#btnEnviarComp").onclick=()=>{ pagX=null; abrirPag(null,false); };
 $("#fPag").onsubmit=async e=>{
   e.preventDefault(); if(!requireDb()) return;
-  const f=e.target, btn=$("#pgSave"), id=pagMembro, ant=ctxPag(id)||{}, path=ctxPath(id);
+  const f=e.target, btn=$("#pgSave"), id=pagMembro, path=ctxPath(id);
+  const movendo = !!(pagViaAdmin && !pagX && pagOrigem && pagOrigem.id===id && pagOrigem.mes!==pagMes);
+  const ant = ctxPag(id) || (movendo ? pagDe(pagOrigem.mes,id) : null) || {};
+  if(movendo && ctxPag(id)){ $("#pgErro").textContent=`Já existe um pagamento deste membro em ${mesNome(pagMes)}. Exclua aquele antes de mover.`; return; }
   if(!id){ $("#pgErro").textContent="Escolha o seu nome."; return; }
   const data={...(pagX?{extraId:pagX}:{mes:pagMes}), membroId:id, pago:true, valor:Number(f.valor.value)||0, data:f.data.value, obs:f.obs.value.trim(), registradoEm:new Date().toISOString(),
     comprovanteId:ant.comprovanteId||null, comprovanteUrl:ant.comprovanteUrl||null, comprovanteTipo:ant.comprovanteTipo||null, comprovanteNome:ant.comprovanteNome||null};
@@ -990,7 +1002,9 @@ $("#fPag").onsubmit=async e=>{
       const up=await assets.upload(file);
       Object.assign(data,{comprovanteId:up.id, comprovanteUrl:up.url, comprovanteTipo:up.contentType||file.type, comprovanteNome:file.name});
     }
-    if(await salvar(()=>db.doc(path).set(data), pagX?"Pagamento registrado":"Pagamento de "+mesNome(pagMes)+" registrado")){ close(f); if(!pagX && S.mes!==pagMes){ S.mes=pagMes; render(); } }
+    const msg = movendo ? `Pagamento movido para ${mesNome(pagMes)}` : pagX?"Pagamento registrado":"Pagamento de "+mesNome(pagMes)+" registrado";
+    if(await salvar(async()=>{ await db.doc(path).set(data); if(movendo) await db.doc("pagamentos/"+pagOrigem.mes+"_"+id).delete(); }, msg)){
+      close(f); if(!pagX && S.mes!==pagMes){ S.mesManual=true; S.mes=pagMes; render(); } }
   }catch(err){ toast("Erro ao enviar o comprovante: "+(err&&err.message||err)); }
   finally{ btn.disabled=false; btn.textContent="Confirmar pagamento"; }
 };
