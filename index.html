@@ -426,6 +426,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <label class="f">Confirmar senha<input name="senha2" type="password" autocomplete="new-password"></label>
     <div class="full" id="mErro" style="color:var(--bad);font-size:13px"></div>
     <label class="f full" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" name="ativo" checked style="width:auto"> Ativo (entra na divisão do valor)</label>
+    <label class="f full hidden" id="mPixBox" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" name="recebePix" style="width:auto"> 💠 Titular da chave PIX (confirma o pagamento só com a senha, sem comprovante)</label>
     <div class="mfoot full"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit">Salvar</button></div>
   </form>
 </div></div>
@@ -438,7 +439,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <label class="f full">Seu nome<select name="membro" id="pgMembro" required></select></label>
     <label class="f">Valor pago (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
     <label class="f">Data do pagamento<input name="data" type="date" required></label>
-    <label class="f full">Comprovante (foto ou PDF)<input name="arquivo" type="file" accept="image/*,application/pdf"></label>
+    <label class="f full" id="pgArqBox">Comprovante (foto ou PDF)<input name="arquivo" type="file" accept="image/*,application/pdf"></label>
     <div class="full sub" id="pgUpNote" style="color:var(--muted);font-size:13px"></div>
     <label class="f full">Observação<input name="obs"></label>
     <label class="f full" id="pgSenhaBox"><span>🔒 Senha de <span id="pgNome"></span></span><input name="senha" type="password" autocomplete="current-password"></label>
@@ -598,7 +599,7 @@ function renderPainel(){
 
   $("#dPeople").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":""}`
+    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":m.recebePix?" · ✔ confirmado pela titular do PIX":""}`
       : p&&p.recusado ? "Comprovante recusado, reenviar" : `${brl(cota)} até ${venc.slice(0,5)}`;
     return `<div class="person">${avatar(m)}<div class="nm">${esc(m.nome)}<small>${det}</small></div><span class="badge ${s.cls}">${s.txt}</span></div>`;
   }).join("") : `<div class="empty">Nenhum membro ainda. <a href="#" data-go="membros" class="filelink">Adicionar membros</a></div>`;
@@ -625,6 +626,9 @@ function comprovanteHtml(p){
   return `<a href="#" data-comp="${esc(id)}" title="Ver comprovante" style="display:flex;align-items:center;gap:6px;text-decoration:none">${img&&url?`<img class="thumb" src="${esc(url)}" alt="Comprovante">`:`<span style="font-size:26px">${img?"🖼️":"📄"}</span>`}<span class="filelink">${url===null?"Comprovante indisponível":"Ver comprovante"}</span></a>`;
 }
 let hSel=null;
+/* titular do PIX: recebe o dinheiro, então confirma o pagamento só com a senha (sem comprovante) */
+const ehTitularPix = id => { const m=S.membros.find(x=>x.id===id); return !!(m&&m.recebePix); };
+const jaConfirmou = (p,id) => !!(p && p.pago && (p.comprovanteId || ehTitularPix(id)));
 /* foto de perfil */
 const avatar = m => `<div class="av">${m&&m.foto?`<img src="${esc(m.foto)}" alt="">`:esc(iniciais(m&&m.nome))}</div>`;
 async function fotoPerfil(file){
@@ -657,8 +661,8 @@ function extraRows(x,admin){
     const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}` : p&&p.recusado ? `<span style="color:var(--bad)">❌ Recusado: ${esc(p.motivoRecusa||"")}</span>` : `Parte: ${brl(cota)}`;
     let acts;
     if(admin) acts=`<button class="btn sm" data-pagadm="${esc(m.id)}" ${xa}>${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}" ${xa}>Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}" ${xa}>Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}" ${xa}>Excluir</button>`:""}`;
-    else acts = p&&p.pago ? (p.comprovanteId?`<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>`:`<button class="btn sm" data-pag="${esc(m.id)}" ${xa}>Enviar comprovante</button>`)
-      : `<button class="btn sm pri" data-pag="${esc(m.id)}" ${xa}>${p&&p.recusado?"Reenviar pagamento":"Enviar comprovante"}</button>`;
+    else acts = p&&p.pago ? (p.comprovanteId?`<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>`:m.recebePix?`<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Confirmado</span>`:`<button class="btn sm" data-pag="${esc(m.id)}" ${xa}>Enviar comprovante</button>`)
+      : `<button class="btn sm pri" data-pag="${esc(m.id)}" ${xa}>${p&&p.recusado?"Reenviar pagamento":m.recebePix?"Confirmar pagamento":"Enviar comprovante"}</button>`;
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span><div class="actions">${acts}</div></div>`;
   }).join("");
 }
@@ -721,9 +725,9 @@ function renderPagamentos(){
     const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}`
       : p&&p.recusado ? `<span style="color:var(--bad)">❌ Recusado: ${esc(p.motivoRecusa||"sem motivo informado")}</span>` : `Cota: ${brl(cota)}`;
     const acts = p&&p.pago
-      ? (p.comprovanteId ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>` : `<button class="btn sm" data-pag="${esc(m.id)}">Enviar comprovante</button>`)
+      ? (p.comprovanteId ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>` : m.recebePix ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Confirmado</span>` : `<button class="btn sm" data-pag="${esc(m.id)}">Enviar comprovante</button>`)
       : p&&p.recusado ? `<button class="btn sm pri" data-pag="${esc(m.id)}">Reenviar pagamento</button>`
-      : `<button class="btn sm pri" data-pag="${esc(m.id)}">Registrar pagamento</button>`;
+      : `<button class="btn sm pri" data-pag="${esc(m.id)}">${m.recebePix?"Confirmar pagamento":"Registrar pagamento"}</button>`;
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>
       ${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span><div class="actions">${acts}</div></div>`;
   }).join("") : `<div class="empty">Cadastre os membros na aba Membros para começar.</div>`;
@@ -734,7 +738,7 @@ function cpfParcial(cpf){ let n=0; return String(cpf||"").replace(/\d/g,d=>(++n<
 function membroRow(m,admin){
   const det=[m.parentesco, m.cpf&&("CPF "+(admin?m.cpf:cpfParcial(m.cpf))), m.nascimento&&("nasc. "+fmtData(m.nascimento)), m.telefone, m.email, m.carteirinha&&("carteirinha "+m.carteirinha)].filter(Boolean).map(esc).join(" · ");
   const nCons=S.consultas.filter(c=>c.membroId===m.id).length;
-  return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)} ${m.ativo===false?'<span class="badge b-n">inativo</span>':""}</b><span>${det||"Sem dados adicionais"}</span>${m.obs?`<span style="display:block">${esc(m.obs)}</span>`:""}</div>
+  return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)} ${m.ativo===false?'<span class="badge b-n">inativo</span>':""} ${m.recebePix?'<span class="badge b-info">💠 Titular do PIX</span>':""}</b><span>${det||"Sem dados adicionais"}</span>${m.obs?`<span style="display:block">${esc(m.obs)}</span>`:""}</div>
     <span class="badge b-n">${nCons} consulta${nCons===1?"":"s"}</span>
     ${admin?`<div class="actions"><button class="btn sm" data-edmembro="${esc(m.id)}">Editar</button><button class="btn sm dang" data-delmembro="${esc(m.id)}">Excluir</button></div>`:""}</div>`;
 }
@@ -866,7 +870,8 @@ function abrirMembro(id){
   editMembro=id||null; const f=$("#fMembro"); f.reset();
   const m=id?S.membros.find(x=>x.id===id):null;
   $("#mTitle").textContent=m?"Editar membro":"Novo membro";
-  if(m){ ["nome","cpf","nascimento","telefone","email","parentesco","carteirinha","obs"].forEach(k=>f[k].value=m[k]||""); f.ativo.checked=m.ativo!==false; }
+  if(m){ ["nome","cpf","nascimento","telefone","email","parentesco","carteirinha","obs"].forEach(k=>f[k].value=m[k]||""); f.ativo.checked=m.ativo!==false; f.recebePix.checked=!!m.recebePix; }
+  $("#mPixBox").classList.toggle("hidden",!S.admin);
   const travado = !!(m && cpfValido(m.cpf));
   f.cpf.readOnly = travado; f.cpf.style.background = travado ? "#f3f2ee" : "";
   f.cpf.title = travado ? "O CPF identifica o membro e não pode ser alterado" : "";
@@ -894,6 +899,7 @@ $("#fMembro").onsubmit=async e=>{
   const f=e.target, ant=editMembro?S.membros.find(x=>x.id===editMembro)||{}:{};
   const data={nome:f.nome.value.trim()}; ["cpf","nascimento","telefone","email","parentesco","carteirinha","obs"].forEach(k=>data[k]=f[k].value.trim());
   data.ativo=f.ativo.checked; data.atualizadoEm=new Date().toISOString();
+  data.recebePix = S.admin ? f.recebePix.checked : !!ant.recebePix;
   data.foto = (S.admin && fotoNova!==undefined) ? fotoNova : (ant.foto||null);
   if(!data.nome) return;
   // CPF obrigatório, válido e único
@@ -950,12 +956,13 @@ function abrirPag(id,viaAdmin){
 function listarMembrosPag(id){
   const ms=ctxMembros();
   $("#pgMembro").innerHTML = (id?"":`<option value="" disabled selected>Escolha seu nome…</option>`) +
-    ms.map(m=>{ const p=ctxPag(m.id), ja=p&&p.pago&&p.comprovanteId;
+    ms.map(m=>{ const p=ctxPag(m.id), ja=jaConfirmou(p,m.id);
       return `<option value="${esc(m.id)}"${m.id===id?" selected":""}>${esc(m.nome)}${ja?" — ✔ já enviado":""}</option>`; }).join("");
   $("#pgPix").innerHTML = pixCard(ctxCota());
 }
 function preencherPag(id){
   const f=$("#fPag"); pagMembro=id;
+  $("#pgArqBox").classList.remove("hidden");
   const m=id?S.membros.find(x=>x.id===id):null;
   const p=id ? (ctxPag(id) || (pagOrigem && pagOrigem.id===id && !pagX ? pagDe(pagOrigem.mes,id) : null)) : null;
   $("#pgTitle").textContent = m ? `Pagamento de ${m.nome.split(" ")[0]} — ${ctxNome()}` : `Enviar comprovante — ${ctxNome()}`;
@@ -970,7 +977,11 @@ function preencherPag(id){
   $("#pgUpNote").textContent = assets ? "Anexe a foto (é reduzida automaticamente) ou um PDF de até 700 KB." : "O envio de arquivos não está disponível para o seu acesso.";
   if(!m) return;
   if(pagOrigem && pagOrigem.id===id && pagOrigem.mes!==pagMes) $("#pgErro").innerHTML=`<span style="color:var(--teal)">↪ Este pagamento será movido de ${esc(mesNome(pagOrigem.mes))} para ${esc(mesNome(pagMes))}.</span>`;
-  if(!pagViaAdmin && p && p.pago && p.comprovanteId){ $("#pgErro").textContent=ctxJa(); save.disabled=true; return; }
+  const tit = !!m.recebePix;
+  $("#pgArqBox").classList.toggle("hidden", tit && !pagViaAdmin);
+  $("#pgUpNote").textContent = tit && !pagViaAdmin ? "💠 Você é a titular da chave PIX: não precisa de comprovante. É só confirmar com a sua senha." : $("#pgUpNote").textContent;
+  $("#pgSave").textContent = tit && !pagViaAdmin ? "Confirmar pagamento" : "Confirmar pagamento";
+  if(!pagViaAdmin && jaConfirmou(p,id)){ $("#pgErro").textContent = tit ? "O pagamento deste mês já foi confirmado." : ctxJa(); save.disabled=true; return; }
   if(!m.senhaHash && !pagViaAdmin){ $("#pgErro").textContent="Este membro ainda não tem senha. Peça ao admin para criar uma (Admin → Membros → Editar)."; save.disabled=true; $("#pgSenhaBox").classList.add("hidden"); f.senha.required=false; }
 }
 $("#pgMembro").addEventListener("change",e=>preencherPag(e.target.value));
@@ -984,14 +995,14 @@ $("#fPag").onsubmit=async e=>{
   const ant = ctxPag(id) || (movendo ? pagDe(pagOrigem.mes,id) : null) || {};
   if(movendo && ctxPag(id)){ $("#pgErro").textContent=`Já existe um pagamento deste membro em ${mesNome(pagMes)}. Exclua aquele antes de mover.`; return; }
   if(!id){ $("#pgErro").textContent="Escolha o seu nome."; return; }
-  const data={...(pagX?{extraId:pagX}:{mes:pagMes}), membroId:id, pago:true, valor:Number(f.valor.value)||0, data:f.data.value, obs:f.obs.value.trim(), registradoEm:new Date().toISOString(),
+  const data={...(pagX?{extraId:pagX}:{mes:pagMes}), membroId:id, pago:true, confirmadoPelaTitular: ehTitularPix(id) && !pagViaAdmin, valor:Number(f.valor.value)||0, data:f.data.value, obs:f.obs.value.trim(), registradoEm:new Date().toISOString(),
     comprovanteId:ant.comprovanteId||null, comprovanteUrl:ant.comprovanteUrl||null, comprovanteTipo:ant.comprovanteTipo||null, comprovanteNome:ant.comprovanteNome||null};
   const file=f.arquivo.files[0];
   const mm=S.membros.find(x=>x.id===id);
   if(!pagViaAdmin){
     try{ const atual=await db.doc(path).get(); const a=atual.exists?atual.data():null;
-      if(a && a.pago && a.comprovanteId){ $("#pgErro").textContent=ctxJa(); return; } }catch(x){}
-    if(!file){ $("#pgErro").textContent="Anexe o comprovante do pagamento."; return; }
+      if(jaConfirmou(a,id)){ $("#pgErro").textContent = ehTitularPix(id) ? "O pagamento deste mês já foi confirmado." : ctxJa(); return; } }catch(x){}
+    if(!file && !ehTitularPix(id)){ $("#pgErro").textContent="Anexe o comprovante do pagamento."; return; }
   }
   if(!pagViaAdmin && (!mm||!mm.senhaHash||!(await senhaOk(mm, f.senha.value)))){ $("#pgErro").textContent="Senha incorreta."; f.senha.value=""; f.senha.focus(); return; }
   btn.disabled=true; btn.textContent="Salvando…";
