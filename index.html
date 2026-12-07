@@ -227,7 +227,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
           <div class="prazo-sub" id="cPrazoSub"></div>
           <div class="nums">
             <div><small>Valor do plano</small><b id="kTotal">—</b></div>
-            <div><small>Parte de cada um</small><b id="kCota">—</b></div>
+            <div><small>Parte de cada um <span id="kDiv"></span></small><b id="kCota">—</b></div>
             <div><small>Arrecadado</small><b id="kPago">—</b></div>
             <div><small>Falta receber</small><b id="kFalta">—</b></div>
           </div>
@@ -366,6 +366,9 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
           <form id="fConfig" class="fg">
             <label class="f full">Operadora / nome do plano<input name="operadora" placeholder="Ex.: Unimed, Bradesco Saúde…"></label>
             <label class="f">Valor mensal total (R$)<input name="valorMensal" type="number" step="0.01" min="0" required></label>
+            <label class="f">Dividir entre quantas pessoas<input name="pessoasDivisao" type="number" min="1" max="50" placeholder="Ex.: 7"></label>
+            <label class="f">Valor por pessoa (opcional)<input name="valorPorPessoa" type="number" step="0.01" min="0" placeholder="Ex.: 114,00"></label>
+            <div class="f" style="justify-content:flex-end;font-size:13px;color:var(--muted)" id="cfgTotalCalc"></div>
             <label class="f">Dia de vencimento<input name="diaVenc" type="number" min="1" max="31" required></label>
             <label class="f full">A mensalidade de cada mês vence…<select name="vencQuando"><option value="mesmo">no mesmo mês (ex.: novembro vence em 15/11)</option><option value="seguinte">no mês seguinte (ex.: novembro vence em 15/12)</option></select></label>
             <label class="f">Mostrar "Pendente" quando faltarem até (dias)<input name="diasAguardando" type="number" min="0" max="60" value="10"></label>
@@ -473,6 +476,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <label class="f">Data do pagamento<input name="data" type="date" required></label>
     <label class="f full" id="pgArqBox">Comprovante (foto ou PDF)<input name="arquivo" type="file" accept="image/*,application/pdf"></label>
     <div class="full sub" id="pgUpNote" style="color:var(--muted);font-size:13px"></div>
+    <div class="full hidden" id="pgVerif" style="border-radius:10px;padding:10px 12px;font-size:13.5px"></div>
     <label class="f full">Observação<input name="obs"></label>
     <label class="f full" id="pgSenhaBox"><span>🔒 Senha de <span id="pgNome"></span></span><input name="senha" type="password" autocomplete="current-password"><a href="#" class="filelink" data-esqueci="pag" style="font-size:12.5px;font-weight:600;margin-top:2px">Esqueci minha senha</a></label>
     <div class="full" id="pgErro" style="color:var(--bad);font-size:13px"></div>
@@ -576,8 +580,19 @@ let db=null, assets=null, canWrite=true;
 
 /* ---------- cálculos ---------- */
 const ativos = () => S.membros.filter(m => m.ativo !== false).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
-const valorMes = k => { const v = S.meses[k]?.valor; return (v!=null && v!=="") ? Number(v) : Number(S.config.valorMensal||0); };
-const cotaMes = k => { const n=ativos().length; return n ? Math.round(valorMes(k)/n*100)/100 : 0; };
+// se o admin fixou "valor por pessoa", o total do mês = valor por pessoa × nº de pessoas
+const valorMes = k => { const v = S.meses[k]?.valor; if(v!=null && v!=="") return Number(v);
+  const vp=Number(S.config.valorPorPessoa)||0; if(vp) return Math.round(vp*pessoasDivisao()*100)/100;
+  return Number(S.config.valorMensal||0); };
+// divide pelo número fixo de pessoas definido no Admin; se vazio, pelos membros ativos
+const pessoasDivisao = () => Number(S.config.pessoasDivisao)||ativos().length;
+const cotaMes = k => { const n=pessoasDivisao(); return n ? Math.round(valorMes(k)/n*100)/100 : 0; };
+function difCota(p,k){
+  if(!p||!p.pago) return "";
+  const d=Math.round(((Number(p.valor)||0)-cotaMes(k))*100)/100;
+  if(Math.abs(d)<0.01) return "";
+  return ` · <span style="color:${d>0?"var(--warn)":"var(--bad)"};font-weight:600">⚠ ${d>0?"pagou "+brl(d)+" a mais":"faltam "+brl(-d)} (parte: ${brl(cotaMes(k))})</span>`;
+}
 const pagDe = (k,id) => S.pags[k+"_"+id];
 /* vencimento: data do mês k (override em meses/k.venc, senão dia configurado no mesmo mês ou no seguinte) */
 function vencData(k){
@@ -640,7 +655,7 @@ function renderPainel(){
   else if(d===0){ $("#cPrazo").textContent="Vence hoje"; $("#cPrazoSub").textContent=`${pend} ainda não ${pend===1?"pagou":"pagaram"}.`; }
   else { $("#cPrazo").textContent=`Venceu há ${-d} dia${d===-1?"":"s"}`; $("#cPrazoSub").textContent=`Venceu em ${venc}. ${pend} ${pend===1?"pessoa em atraso":"pessoas em atraso"}.`; }
   $("#kTotal").textContent=brl(r.total);
-  $("#kCota").textContent=brl(cota);
+  $("#kCota").textContent=brl(cota); $("#kDiv").textContent = pessoasDivisao() ? `(÷ ${pessoasDivisao()})` : "";
   $("#kPago").textContent=brl(r.pago);
   $("#kFalta").textContent=brl(r.falta);
   const pct = r.n ? Math.round(r.nPago/r.n*100) : 0;
@@ -660,7 +675,7 @@ function renderPainel(){
 
   $("#dPeople").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":m.recebePix?" · ✔ confirmado pela titular do PIX":""}`
+    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":m.recebePix?" · ✔ confirmado pela titular do PIX":""}${difCota(p,S.mes)}${seloVerif(p)}`
       : p&&p.recusado ? "Comprovante recusado, reenviar" : `${brl(cota)} até ${venc.slice(0,5)}`;
     return `<div class="person">${avatar(m)}<div class="nm">${esc(m.nome)}<small>${det}</small></div><span class="badge ${s.cls}">${s.txt}</span></div>`;
   }).join("") : `<div class="empty">Nenhum membro ainda. <a href="#" data-go="membros" class="filelink">Adicionar membros</a></div>`;
@@ -754,6 +769,64 @@ function renderPedidos(){
       <div class="actions">${lib?`<button class="btn sm" data-ignorapedido="${esc(p.id)}">Cancelar liberação</button>`:`<button class="btn sm pri" data-liberar="${esc(p.id)}">Liberar troca de senha</button><button class="btn sm" data-ignorapedido="${esc(p.id)}">Ignorar</button>`}</div></div>`;
   }).join("");
 }
+
+/* ---------- leitura automática do comprovante ----------
+   Lê o texto da foto (OCR, Tesseract) ou do PDF (pdf.js) no próprio aparelho e procura o valor pago e o recebedor.
+   É uma ajuda: não bloqueia o envio, mas marca para o admin conferir. */
+const carregarScript = src => new Promise((ok,err)=>{ if(document.querySelector(`script[src="${src}"]`)) return ok(); const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=()=>err(new Error("não carregou "+src)); document.head.appendChild(s); });
+const semAcento = t => String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+async function textoDoArquivo(file){
+  if(file.type==="application/pdf" || /\.pdf$/i.test(file.name)){
+    await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+    const lib=window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
+    let txt=""; for(let i=1;i<=Math.min(pdf.numPages,3);i++){ const pg=await pdf.getPage(i); const c=await pg.getTextContent(); txt+=c.items.map(x=>x.str).join(" ")+"\n"; }
+    if(txt.replace(/\s/g,"").length>20) return txt;
+    // PDF escaneado: desenha a 1ª página e passa no OCR
+    const pg=await pdf.getPage(1), vp=pg.getViewport({scale:2}), cv=document.createElement("canvas"); cv.width=vp.width; cv.height=vp.height;
+    await pg.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+    return ocr(cv);
+  }
+  return ocr(file);
+}
+async function ocr(img){
+  await carregarScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+  const r=await window.Tesseract.recognize(img,"por");
+  return (r&&r.data&&r.data.text)||"";
+}
+function valoresNoTexto(t){
+  const out=new Set(), re=/(?:R\s?[$S5]\s?)?(\d{1,3}(?:[.\s]\d{3})*|\d+)[,](\d{2})(?!\d)/g; let m;
+  while((m=re.exec(t))){ const v=Number(m[1].replace(/[.\s]/g,"")+"."+m[2]); if(v>0 && v<100000) out.add(v); }
+  return [...out];
+}
+function analisarComprovante(txt, esperado){
+  const valores=valoresNoTexto(txt), n=semAcento(txt);
+  const confere = valores.some(v=>Math.abs(v-esperado)<0.011);
+  const chave=String(S.config.pix||""), dig=chave.replace(/\D/g,""), nome=semAcento(S.config.pixNome||"").split(/\s+/).filter(w=>w.length>2);
+  const destinatario = !!((nome.length && nome.every(w=>n.includes(w))) || (dig.length>=8 && n.replace(/\D/g,"").includes(dig)) || (chave && n.includes(semAcento(chave))));
+  return {status: !txt.trim() ? "nao_lido" : confere ? "confere" : "nao_confere", valores:valores.slice(0,8), destinatario, esperado};
+}
+let verifRes=null, verifSeq=0;
+function pintarVerif(r){
+  const el=$("#pgVerif"); if(!r){ el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  if(r.status==="lendo"){ el.style.background="var(--teal-2)"; el.style.color="var(--teal)"; el.textContent="🔎 Lendo o comprovante… (pode levar alguns segundos)"; return; }
+  if(r.status==="erro"||r.status==="nao_lido"){ el.style.background="#EDF0F4"; el.style.color="var(--muted)"; el.textContent="Não foi possível ler o comprovante automaticamente. Pode enviar assim mesmo; o admin confere."; return; }
+  const dest = S.config.pixNome ? (r.destinatario ? ` e o recebedor (${S.config.pixNome}) aparece` : ` mas não encontramos o nome ${S.config.pixNome}`) : "";
+  if(r.status==="confere"){ el.style.background="var(--ok-bg)"; el.style.color="var(--ok)"; el.innerHTML=`✅ O comprovante mostra <b>${brl(r.esperado)}</b>, que é a sua parte${esc(dest)}.`; }
+  else { el.style.background="var(--warn-bg)"; el.style.color="var(--warn)"; el.innerHTML=`⚠ Não encontramos <b>${brl(r.esperado)}</b> no comprovante.${r.valores.length?" Valores lidos: "+r.valores.map(brl).join(", ")+".":""} Confira o arquivo; se estiver certo, pode enviar que o admin confere.`; }
+}
+async function verificarArquivo(){
+  const f=$("#fPag"), file=f.arquivo.files[0], seq=++verifSeq; verifRes=null;
+  if(!file){ pintarVerif(null); return; }
+  pintarVerif({status:"lendo"});
+  try{
+    const txt=await textoDoArquivo(file); if(seq!==verifSeq) return;
+    verifRes=analisarComprovante(txt, ctxCota()); pintarVerif(verifRes);
+  }catch(x){ if(seq!==verifSeq) return; verifRes={status:"erro",valores:[],destinatario:false,esperado:ctxCota()}; pintarVerif(verifRes); }
+}
+$("#fPag").arquivo.addEventListener("change",verificarArquivo);
+const seloVerif = p => !p||!p.verificacao ? "" : p.verificacao.status==="confere" ? ` · <span style="color:var(--ok);font-weight:600">🔎 comprovante confere</span>` : p.verificacao.status==="nao_confere" ? ` · <span style="color:var(--warn);font-weight:600">⚠ valor do comprovante não confere (lido: ${(p.verificacao.valores||[]).map(brl).join(", ")||"nenhum"})</span>` : "";
 
 /* ---------- caixa reserva ---------- */
 const caixaNome = () => S.config.caixaNome || "Marcone Vagner";
@@ -908,7 +981,7 @@ function renderPagamentos(){
   const at=ativos();
   $("#pList").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}`
+    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}`
       : p&&p.recusado ? `<span style="color:var(--bad)">❌ Recusado: ${esc(p.motivoRecusa||"sem motivo informado")}</span>` : `Cota: ${brl(cota)}`;
     const acts = p&&p.pago
       ? (p.comprovanteId ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>` : m.recebePix ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Confirmado</span>` : `<button class="btn sm" data-pag="${esc(m.id)}">Enviar comprovante</button>`)
@@ -976,7 +1049,7 @@ function renderAdmin(){
   const at=ativos();
   $("#aPags").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}`
+    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}`
       : p&&p.recusado ? `<span style="color:var(--bad)">Recusado em ${fmtData((p.recusadoEm||"").slice(0,10))}: ${esc(p.motivoRecusa||"sem motivo")}</span>` : "Sem pagamento registrado";
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span>
       <div class="actions"><button class="btn sm" data-pagadm="${esc(m.id)}">${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}">Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}">Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}">Excluir</button>`:""}</div></div>`;
@@ -1149,7 +1222,7 @@ function listarMembrosPag(id){
   $("#pgPix").innerHTML = pixCard(ctxCota());
 }
 function preencherPag(id){
-  const f=$("#fPag"); pagMembro=id;
+  const f=$("#fPag"); pagMembro=id; if(!f.arquivo.files[0]){ verifRes=null; pintarVerif(null); }
   $("#pgArqBox").classList.remove("hidden");
   const m=id?S.membros.find(x=>x.id===id):null;
   const p=id ? (ctxPag(id) || (pagOrigem && pagOrigem.id===id && !pagX ? pagDe(pagOrigem.mes,id) : null)) : null;
@@ -1183,7 +1256,7 @@ $("#fPag").onsubmit=async e=>{
   const ant = ctxPag(id) || (movendo ? pagDe(pagOrigem.mes,id) : null) || {};
   if(movendo && ctxPag(id)){ $("#pgErro").textContent=`Já existe um pagamento deste membro em ${mesNome(pagMes)}. Exclua aquele antes de mover.`; return; }
   if(!id){ $("#pgErro").textContent="Escolha o seu nome."; return; }
-  const data={...(pagX?{extraId:pagX}:{mes:pagMes}), membroId:id, pago:true, confirmadoPelaTitular: ehTitularPix(id) && !pagViaAdmin, valor:Number(f.valor.value)||0, data:f.data.value, obs:f.obs.value.trim(), registradoEm:new Date().toISOString(),
+  const data={...(pagX?{extraId:pagX}:{mes:pagMes}), membroId:id, verificacao: f.arquivo.files[0] ? (verifRes && verifRes.status!=="lendo" ? verifRes : {status:"nao_lido",valores:[]}) : (ant.verificacao||null), pago:true, confirmadoPelaTitular: ehTitularPix(id) && !pagViaAdmin, valor:Number(f.valor.value)||0, data:f.data.value, obs:f.obs.value.trim(), registradoEm:new Date().toISOString(),
     comprovanteId:ant.comprovanteId||null, comprovanteUrl:ant.comprovanteUrl||null, comprovanteTipo:ant.comprovanteTipo||null, comprovanteNome:ant.comprovanteNome||null};
   const file=f.arquivo.files[0];
   const mm=S.membros.find(x=>x.id===id);
@@ -1247,11 +1320,16 @@ $("#fConsulta").onsubmit=async e=>{
 };
 
 /* config */
-function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; f.caixaNome.value=c.caixaNome||"Marcone Vagner"; }
+function calcTotalCfg(){
+  const f=$("#fConfig"), vp=Number(f.valorPorPessoa.value)||0, n=Number(f.pessoasDivisao.value)||ativos().length, el=$("#cfgTotalCalc");
+  el.textContent = vp ? `Total do mês: ${n} × ${brl(vp)} = ${brl(vp*n)} (o "Valor mensal total" fica só como referência do plano)` : "Deixe vazio para dividir o valor mensal total entre as pessoas.";
+}
+["valorPorPessoa","pessoasDivisao"].forEach(n=>$("#fConfig")[n].addEventListener("input",calcTotalCfg));
+function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.pessoasDivisao.value=c.pessoasDivisao||""; f.valorPorPessoa.value=c.valorPorPessoa||""; calcTotalCfg(); f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; f.caixaNome.value=c.caixaNome||"Marcone Vagner"; }
 $("#fConfig").onsubmit=async e=>{
   e.preventDefault(); if(!S.admin||!requireDb()) return;
   const f=e.target;
-  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim(), caixaNome:f.caixaNome.value.trim()||"Marcone Vagner"},{merge:true}),"Configurações salvas");
+  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, pessoasDivisao:Number(f.pessoasDivisao.value)||null, valorPorPessoa:Number(f.valorPorPessoa.value)||null, diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim(), caixaNome:f.caixaNome.value.trim()||"Marcone Vagner"},{merge:true}),"Configurações salvas");
 };
 
 /* admin */
