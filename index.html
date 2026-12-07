@@ -368,6 +368,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
             <label class="f">Valor mensal total (R$)<input name="valorMensal" type="number" step="0.01" min="0" required></label>
             <label class="f">Dividir entre quantas pessoas<input name="pessoasDivisao" type="number" min="1" max="50" placeholder="Ex.: 7"></label>
             <label class="f">Valor por pessoa (opcional)<input name="valorPorPessoa" type="number" step="0.01" min="0" placeholder="Ex.: 114,00"></label>
+            <label class="f full">Quem ainda falta se cadastrar (nomes, separados por vírgula)<input name="nomesPendentes" placeholder="Ex.: Diego"></label>
             <div class="f" style="justify-content:flex-end;font-size:13px;color:var(--muted)" id="cfgTotalCalc"></div>
             <label class="f">Dia de vencimento<input name="diaVenc" type="number" min="1" max="31" required></label>
             <label class="f full">A mensalidade de cada mês vence…<select name="vencQuando"><option value="mesmo">no mesmo mês (ex.: novembro vence em 15/11)</option><option value="seguinte">no mês seguinte (ex.: novembro vence em 15/12)</option></select></label>
@@ -625,7 +626,7 @@ function resumo(k){
   const at=ativos(); let pago=0, nPago=0;
   at.forEach(m=>{ const p=pagDe(k,m.id); if(p&&p.pago){ pago+=Number(p.valor)||0; nPago++; } });
   const total=valorMes(k);
-  return {total, pago, nPago, n:at.length, falta:Math.max(0,total-pago)};
+  return {total, pago, nPago, n:at.length+vagas().length, falta:Math.max(0,total-pago)};
 }
 
 /* ---------- render ---------- */
@@ -669,6 +670,7 @@ function renderPainel(){
   const at=ativos();
   $("#cSelos").innerHTML = at.map(m=>{ const s=situacao(S.mes,m.id);
     return `<span class="selo" style="--st:${corSit[s.cls]||"#93A5C2"}" title="${esc(m.nome)}: ${esc(s.txt)}">${avatar(m)}${esc(m.nome.split(" ")[0])} <em>${esc(s.txt)}</em></span>`; }).join("") || `<span style="color:#B9C7DD;font-size:14px">Cadastre os membros para começar.</span>`;
+  $("#cSelos").innerHTML += vagas().map(v=>`<span class="selo" style="--st:#93A5C2" title="${esc(v)}: aguardando cadastro"><div class="av">${esc(iniciais(v))}</div>${esc(v.split(" ")[0])} <em>Aguardando cadastro</em></span>`).join("");
 
   // aviso de atraso do mês anterior
   const kAnt=addMes(S.mes,-1), ra=resumo(kAnt), av=$("#cAviso");
@@ -681,6 +683,7 @@ function renderPainel(){
       : p&&p.recusado ? "Comprovante recusado, reenviar" : `${brl(cota)} até ${venc.slice(0,5)}`;
     return `<div class="person">${avatar(m)}<div class="nm">${esc(m.nome)}<small>${det}</small></div><span class="badge ${s.cls}">${s.txt}</span></div>`;
   }).join("") : `<div class="empty">Nenhum membro ainda. <a href="#" data-go="membros" class="filelink">Adicionar membros</a></div>`;
+  $("#dPeople").innerHTML += vagasHtml("painel");
 
   const hoje=hojeISO();
   const prox=S.consultas.filter(c=>c.status==="agendada" && c.data>=hoje).sort((a,b)=>(a.data+(a.hora||"")).localeCompare(b.data+(b.hora||""))).slice(0,4);
@@ -890,6 +893,24 @@ $("#fCaixa").onsubmit=async e=>{
   if(await salvar(()=>db.doc("caixa/"+novoId()).set(data), f.tipo.value==="saida"?"Retirada lançada no caixa":"Valor guardado no caixa")) close(f);
 };
 
+/* vagas: pessoas que fazem parte da divisão mas ainda não se cadastraram (ex.: Diego) */
+function vagas(){
+  const n=Number(S.config.pessoasDivisao)||0, faltam=n-ativos().length; if(faltam<=0) return [];
+  const prim = s => semAcento(String(s||"").trim().split(/\s+/)[0]);
+  const ja=new Set(ativos().map(m=>prim(m.nome)));
+  const nomes=String(S.config.nomesPendentes||"").split(/[,;\n]/).map(s=>s.trim()).filter(s=>s && !ja.has(prim(s)));
+  while(nomes.length<faltam) nomes.push("Membro a cadastrar");
+  return nomes.slice(0,faltam);
+}
+function vagasHtml(onde){
+  const cota=cotaMes(S.mes);
+  return vagas().map(v=>{
+    const av=`<div class="av" style="background:#EDF0F4;color:var(--muted)">${esc(iniciais(v))}</div>`;
+    if(onde==="painel") return `<div class="person">${av}<div class="nm">${esc(v)}<small>Ainda não se cadastrou · parte de ${brl(cota)}</small></div><span class="badge b-n">Aguardando cadastro</span></div>`;
+    const acao = onde==="pag" && !cadastroFechado() ? `<div class="actions"><button class="btn sm" data-go="membros">Cadastrar</button></div>` : "";
+    return `<div class="row">${av}<div class="main"><b>${esc(v)}</b><span>Ainda não se cadastrou no app · parte: ${brl(cota)}</span></div><span class="badge b-n">Aguardando cadastro</span>${acao}</div>`;
+  }).join("");
+}
 /* foto de perfil */
 const avatar = m => `<div class="av">${m&&m.foto?`<img src="${esc(m.foto)}" alt="">`:esc(iniciais(m&&m.nome))}</div>`;
 async function fotoPerfil(file){
@@ -992,6 +1013,7 @@ function renderPagamentos(){
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>
       ${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span><div class="actions">${acts}</div></div>`;
   }).join("") : `<div class="empty">Cadastre os membros na aba Membros para começar.</div>`;
+  $("#pList").innerHTML += vagasHtml("pag");
 }
 
 // mostra só os 5 primeiros números do CPF; o resto vira # (ex.: 529.98#.###-##)
@@ -1056,6 +1078,7 @@ function renderAdmin(){
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span>
       <div class="actions">${p&&p.pago&&Math.abs((Number(p.valor)||0)-cotaMes(S.mes))>=0.01?`<button class="btn sm" data-ajustar="${esc(m.id)}">Ajustar para ${brl(cotaMes(S.mes))}</button>`:""}<button class="btn sm" data-pagadm="${esc(m.id)}">${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}">Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}">Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}">Excluir</button>`:""}</div></div>`;
   }).join("") : `<div class="empty">Nenhum membro ativo.</div>`;
+  $("#aPags").innerHTML += vagasHtml("admin");
   const cs=[...S.consultas].sort((a,b)=>(b.data+(b.hora||"")).localeCompare(a.data+(a.hora||"")));
   $("#aCons").innerHTML = cs.length ? cs.map(c=>consultaRow(true,c,true)).join("") : `<div class="empty">Nenhuma consulta.</div>`;
 }
@@ -1328,11 +1351,11 @@ function calcTotalCfg(){
   el.textContent = vp ? `Total do mês: ${n} × ${brl(vp)} = ${brl(vp*n)} (o "Valor mensal total" fica só como referência do plano)` : "Deixe vazio para dividir o valor mensal total entre as pessoas.";
 }
 ["valorPorPessoa","pessoasDivisao"].forEach(n=>$("#fConfig")[n].addEventListener("input",calcTotalCfg));
-function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.pessoasDivisao.value=c.pessoasDivisao||""; f.valorPorPessoa.value=c.valorPorPessoa||""; calcTotalCfg(); f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; f.caixaNome.value=c.caixaNome||"Marcone Vagner"; }
+function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.pessoasDivisao.value=c.pessoasDivisao||""; f.valorPorPessoa.value=c.valorPorPessoa||""; f.nomesPendentes.value=c.nomesPendentes||""; calcTotalCfg(); f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; f.caixaNome.value=c.caixaNome||"Marcone Vagner"; }
 $("#fConfig").onsubmit=async e=>{
   e.preventDefault(); if(!S.admin||!requireDb()) return;
   const f=e.target;
-  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, pessoasDivisao:Number(f.pessoasDivisao.value)||null, valorPorPessoa:Number(f.valorPorPessoa.value)||null, diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim(), caixaNome:f.caixaNome.value.trim()||"Marcone Vagner"},{merge:true}),"Configurações salvas");
+  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, pessoasDivisao:Number(f.pessoasDivisao.value)||null, valorPorPessoa:Number(f.valorPorPessoa.value)||null, nomesPendentes:f.nomesPendentes.value.trim(), diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim(), caixaNome:f.caixaNome.value.trim()||"Marcone Vagner"},{merge:true}),"Configurações salvas");
 };
 
 /* admin */
