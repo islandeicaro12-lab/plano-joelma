@@ -552,6 +552,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
 <div class="ov" id="ovConfirm"><div class="modal">
   <h3 id="cfTitle">Confirmar</h3>
   <p id="cfText" style="margin:0;color:var(--muted)"></p>
+  <label class="f hidden" id="cfCaixaBox" style="margin-top:14px;flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="cfCaixa" style="width:auto"> <span id="cfCaixaTxt"></span></label>
   <label class="f hidden" id="cfSenhaBox" style="margin-top:14px">🔒 Senha do membro<input id="cfSenha" type="password" autocomplete="current-password"></label>
   <div id="cfErro" style="color:var(--bad);font-size:13px;margin-top:6px"></div>
   <div class="mfoot"><button class="btn" data-close>Cancelar</button><button class="btn pri" id="cfOk" style="background:var(--bad);border-color:var(--bad)">Confirmar</button></div>
@@ -581,12 +582,13 @@ let db=null, assets=null, canWrite=true;
 /* ---------- cálculos ---------- */
 const ativos = () => S.membros.filter(m => m.ativo !== false).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
 // se o admin fixou "valor por pessoa", o total do mês = valor por pessoa × nº de pessoas
-const valorMes = k => { const v = S.meses[k]?.valor; if(v!=null && v!=="") return Number(v);
-  const vp=Number(S.config.valorPorPessoa)||0; if(vp) return Math.round(vp*pessoasDivisao()*100)/100;
+// "Valor por pessoa" (Admin) tem prioridade: total = valor por pessoa × nº de pessoas
+const valorMes = k => { const vp=Number(S.config.valorPorPessoa)||0; if(vp) return Math.round(vp*pessoasDivisao()*100)/100;
+  const v = S.meses[k]?.valor; if(v!=null && v!=="") return Number(v);
   return Number(S.config.valorMensal||0); };
 // divide pelo número fixo de pessoas definido no Admin; se vazio, pelos membros ativos
 const pessoasDivisao = () => Number(S.config.pessoasDivisao)||ativos().length;
-const cotaMes = k => { const n=pessoasDivisao(); return n ? Math.round(valorMes(k)/n*100)/100 : 0; };
+const cotaMes = k => { const vp=Number(S.config.valorPorPessoa)||0; if(vp) return vp; const n=pessoasDivisao(); return n ? Math.round(valorMes(k)/n*100)/100 : 0; };
 function difCota(p,k){
   if(!p||!p.pago) return "";
   const d=Math.round(((Number(p.valor)||0)-cotaMes(k))*100)/100;
@@ -1052,7 +1054,7 @@ function renderAdmin(){
     const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}`
       : p&&p.recusado ? `<span style="color:var(--bad)">Recusado em ${fmtData((p.recusadoEm||"").slice(0,10))}: ${esc(p.motivoRecusa||"sem motivo")}</span>` : "Sem pagamento registrado";
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span>
-      <div class="actions"><button class="btn sm" data-pagadm="${esc(m.id)}">${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}">Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}">Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}">Excluir</button>`:""}</div></div>`;
+      <div class="actions">${p&&p.pago&&Math.abs((Number(p.valor)||0)-cotaMes(S.mes))>=0.01?`<button class="btn sm" data-ajustar="${esc(m.id)}">Ajustar para ${brl(cotaMes(S.mes))}</button>`:""}<button class="btn sm" data-pagadm="${esc(m.id)}">${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}">Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}">Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}">Excluir</button>`:""}</div></div>`;
   }).join("") : `<div class="empty">Nenhum membro ativo.</div>`;
   const cs=[...S.consultas].sort((a,b)=>(b.data+(b.hora||"")).localeCompare(a.data+(a.hora||"")));
   $("#aCons").innerHTML = cs.length ? cs.map(c=>consultaRow(true,c,true)).join("") : `<div class="empty">Nenhuma consulta.</div>`;
@@ -1093,6 +1095,7 @@ function confirmar(titulo,texto,fn,membroSenha){
   $("#cfTitle").textContent=titulo; $("#cfText").textContent=texto; confirmFn=fn;
   confirmMembro = membroSenha && membroSenha.senhaHash ? membroSenha : null;
   $("#cfSenhaBox").classList.toggle("hidden",!confirmMembro); $("#cfSenha").value=""; $("#cfErro").textContent="";
+  $("#cfCaixaBox").classList.add("hidden"); $("#cfCaixa").checked=false;
   open("#ovConfirm"); if(confirmMembro) setTimeout(()=>$("#cfSenha").focus(),50);
 }
 $("#cfOk").onclick=async()=>{
@@ -1411,10 +1414,21 @@ document.addEventListener("click",e=>{
   const esq=e.target.closest("[data-esqueci]");
   if(esq){ e.preventDefault(); const w=esq.dataset.esqueci; const sug = w==="pag" ? pagMembro : ($("#cxQuemSel").value!=="admin"?$("#cxQuemSel").value:null);
     document.querySelectorAll(".ov.on").forEach(o=>o.classList.remove("on")); abrirEsqueci(sug); return; }
-  const t=e.target.closest("[data-liberar],[data-ignorapedido],[data-delcaixa],[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
+  const t=e.target.closest("[data-ajustar],[data-liberar],[data-ignorapedido],[data-delcaixa],[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
   const d=t.dataset;
   const soAdmin = () => { if(!S.admin){ toast("Só o admin pode fazer isso."); goTab("admin"); return false; } return true; };
   if(d.pag!==undefined||d.pagadm!==undefined||d.recusar!==undefined||d.aprovar!==undefined||d.despagar!==undefined) pagX=d.x||null; pagMes=S.mes;
+  if(d.ajustar){ if(!soAdmin()) return;
+    const id=d.ajustar, k=S.mes, m=S.membros.find(x=>x.id===id), p=pagDe(k,id), cota=cotaMes(k), dif=Math.round(((Number(p.valor)||0)-cota)*100)/100;
+    confirmar("Ajustar valor", `Mudar o pagamento de ${m.nome.split(" ")[0]} em ${mesNome(k)} de ${brl(p.valor)} para ${brl(cota)}? ${dif>0?`Ela(e) pagou ${brl(dif)} a mais.`:`Ficam faltando ${brl(-dif)} para completar a parte.`}`, async()=>{
+      const praCaixa = dif>0 && $("#cfCaixa").checked;
+      await salvar(async()=>{
+        await db.doc("pagamentos/"+k+"_"+id).update({valor:cota, valorOriginal:Number(p.valor)||0, ajustadoEm:new Date().toISOString()});
+        if(praCaixa) await db.doc("caixa/"+novoId()).set({tipo:"entrada", valor:dif, data:hojeISO(), desc:`Diferença paga a mais por ${m.nome.split(" ")[0]} (${mesNome(k).split(" ")[0]})`, por:"Admin", porId:"admin", criadoEm:new Date().toISOString()});
+      }, praCaixa?`Valor ajustado e ${brl(dif)} lançado no caixa reserva`:"Valor ajustado");
+    });
+    if(dif>0){ $("#cfCaixaTxt").textContent=`Lançar a diferença de ${brl(dif)} no caixa reserva`; $("#cfCaixaBox").classList.remove("hidden"); }
+    return; }
   if(d.liberar){ if(!soAdmin()) return; const id=d.liberar, p=pedidoDe(id)||{};
     salvar(()=>db.doc("pedidosSenha/"+id).set({membroId:id, nome:p.nome||(S.membros.find(x=>x.id===id)||{}).nome||"", obs:p.obs||"", criadoEm:p.criadoEm||new Date().toISOString(), liberadoEm:new Date().toISOString()}),"Troca liberada por 24 h. Avise a pessoa para criar a senha em “Esqueci minha senha”."); return; }
   if(d.ignorapedido){ if(!soAdmin()) return; salvar(()=>db.doc("pedidosSenha/"+d.ignorapedido).delete(),"Pedido removido"); return; }
