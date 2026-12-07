@@ -211,6 +211,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <button data-t="pagamentos">Pagamentos</button>
     <button data-t="membros">Membros</button>
     <button data-t="consultas">Consultas</button>
+    <button data-t="caixa">Caixa reserva</button>
     <button data-t="admin">🔒 Admin</button>
   </nav>
 
@@ -251,6 +252,10 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
         <div class="card">
           <div class="sec-h"><h2>Próximas consultas</h2><button class="btn sm" data-go="consultas">Ver todas</button></div>
           <div class="list" id="dConsultas"></div>
+        </div>
+        <div class="card hidden" id="dCaixaCard">
+          <div class="sec-h"><h2>Caixa reserva</h2><button class="btn sm" data-go="caixa">Ver caixa</button></div>
+          <div class="row" style="border:0;padding-top:0"><div class="main"><span>Para <b style="display:inline" id="dCxNome"></b></span><b style="font-family:var(--display);font-size:26px" id="dCxSaldo">R$ 0,00</b></div></div>
         </div>
         <div class="card hidden" id="dExtrasCard">
           <div class="sec-h"><h2>Cobranças extras</h2><button class="btn sm" data-go="pagamentos">Detalhes</button></div>
@@ -315,6 +320,28 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
   </section>
 
   <!-- ADMIN -->
+  <section id="v-caixa" class="hidden">
+    <div class="ciclo" style="padding-bottom:24px">
+      <div class="ciclo-top">
+        <div style="flex:1;min-width:240px">
+          <div class="tit">Caixa reserva para <b id="cxNome">Marcone Vagner</b></div>
+          <div class="prazo" id="cxSaldo">R$ 0,00</div>
+          <div class="prazo-sub">Saldo atual do caixa</div>
+          <div class="nums">
+            <div><small>Total guardado</small><b id="cxEntradas">R$ 0,00</b></div>
+            <div><small>Total retirado</small><b id="cxSaidas">R$ 0,00</b></div>
+            <div><small>Último lançamento</small><b id="cxUltimo" style="font-size:18px">—</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="sec-h"><h2>Movimentações</h2><button class="btn pri" id="btnCaixaAdd">+ Lançar valor</button></div>
+      <div style="color:var(--muted);font-size:13px;margin:-6px 0 8px" id="cxQuem"></div>
+      <div class="list" id="cxList"></div>
+    </div>
+  </section>
+
   <section id="v-admin" class="hidden">
     <div class="card" id="admLock" style="max-width:420px;margin:20px auto;text-align:center">
       <div style="font-size:34px">🔒</div>
@@ -351,6 +378,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
             <label class="f">Chave PIX<input name="pix" placeholder="A chave para onde enviar"></label>
             <label class="f">Nome do favorecido<input name="pixNome" placeholder="Nome que aparece no PIX"></label>
             <label class="f">Banco<input name="pixBanco" placeholder="Ex.: Nubank, Caixa, Itaú…"></label>
+            <label class="f full">💰 Caixa reserva para (nome)<input name="caixaNome" placeholder="Marcone Vagner"></label>
             <div class="full" style="color:var(--muted);font-size:13px">O valor é dividido igualmente entre os membros ativos.</div>
             <div class="mfoot full" style="margin-top:4px"><button class="btn" type="button" id="btnValorMes">Valor de um mês específico</button><button class="btn pri" type="submit">Salvar</button></div>
           </form>
@@ -484,6 +512,20 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
   </form>
 </div></div>
 
+<div class="ov" id="ovCaixa"><div class="modal">
+  <h3>Lançar no caixa reserva</h3>
+  <form id="fCaixa" class="fg">
+    <label class="f">Tipo<select name="tipo"><option value="entrada">➕ Guardar (entrada)</option><option value="saida">➖ Retirar (saída)</option></select></label>
+    <label class="f">Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" required></label>
+    <label class="f">Data<input name="data" type="date" required></label>
+    <label class="f">Quem está lançando<select name="quem" id="cxQuemSel"></select></label>
+    <label class="f full">Descrição<input name="desc" placeholder="Ex.: sobra de novembro, depósito, retirada para consulta…"></label>
+    <label class="f full" id="cxSenhaBox"><span>🔒 Senha de <span id="cxSenhaNome"></span></span><input name="senha" type="password" autocomplete="current-password"></label>
+    <div class="full" id="cxErro" style="color:var(--bad);font-size:13px"></div>
+    <div class="mfoot full"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit" id="cxSave">Lançar</button></div>
+  </form>
+</div></div>
+
 <div class="ov" id="ovConfirm"><div class="modal">
   <h3 id="cfTitle">Confirmar</h3>
   <p id="cfText" style="margin:0;color:var(--muted)"></p>
@@ -510,7 +552,7 @@ const iniciais = n => String(n||"?").trim().split(/\s+/).filter(Boolean).slice(0
 const toast = msg => { const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2600); };
 const status = (msg, err) => { const s=$("#status"); if(!msg){s.classList.add("hidden");return;} s.textContent=msg; s.className="note"+(err?" err":""); };
 
-const S = { extras:[], pagx:{}, comps:{}, admin:false, adminCfg:{}, mes: mesKey(new Date()), config:{valorMensal:0,diaVenc:10}, membros:[], pags:{}, consultas:[], meses:{}, filtro:"todas", ready:false };
+const S = { caixa:[], extras:[], pagx:{}, comps:{}, admin:false, adminCfg:{}, mes: mesKey(new Date()), config:{valorMensal:0,diaVenc:10}, membros:[], pags:{}, consultas:[], meses:{}, filtro:"todas", ready:false };
 let db=null, assets=null, canWrite=true;
 
 /* ---------- cálculos ---------- */
@@ -563,7 +605,7 @@ function render(){
   if(!S.mesManual) S.mes=mesPadrao();
   $("#mLabel").textContent = mesNome(S.mes).replace(/^./,c=>c.toUpperCase());
   $("#sub").textContent = S.config.operadora ? `${S.config.operadora} · vence dia ${S.config.diaVenc||"—"}${S.config.vencQuando==="seguinte"?" do mês seguinte":""}${S.config.dataInicio?" · desde "+fmtData(S.config.dataInicio):""}` : "Acompanhamento de pagamentos e consultas";
-  renderPainel(); renderPagamentos(); renderExtras(); renderHistorico(); renderCadastro(); renderMembros(); renderConsultas(); renderAdmin();
+  renderPainel(); renderPagamentos(); renderExtras(); renderHistorico(); renderCadastro(); renderCaixa(); renderMembros(); renderConsultas(); renderAdmin();
 }
 
 const corSit = {"b-ok":"#3FD3A4","b-warn":"#F2C14E","b-prox":"#FF9A57","b-bad":"#FF6B81","b-info":"#8FB1FF","b-n":"#93A5C2"};
@@ -629,6 +671,66 @@ let hSel=null;
 /* titular do PIX: recebe o dinheiro, então confirma o pagamento só com a senha (sem comprovante) */
 const ehTitularPix = id => { const m=S.membros.find(x=>x.id===id); return !!(m&&m.recebePix); };
 const jaConfirmou = (p,id) => !!(p && p.pago && (p.comprovanteId || ehTitularPix(id)));
+/* ---------- caixa reserva ---------- */
+const caixaNome = () => S.config.caixaNome || "Marcone Vagner";
+const responsaveisCaixa = () => S.membros.filter(m=>m.recebePix && m.ativo!==false);
+function caixaResumo(){
+  let ent=0, sai=0; S.caixa.forEach(c=>{ const v=Number(c.valor)||0; if(c.tipo==="saida") sai+=v; else ent+=v; });
+  return {ent, sai, saldo:ent-sai};
+}
+function renderCaixa(){
+  const r=caixaResumo(), nome=caixaNome();
+  $("#cxNome").textContent=nome; $("#dCxNome").textContent=nome;
+  $("#cxSaldo").textContent=brl(r.saldo); $("#dCxSaldo").textContent=brl(r.saldo);
+  $("#cxEntradas").textContent=brl(r.ent); $("#cxSaidas").textContent=brl(r.sai);
+  const lista=[...S.caixa].sort((a,b)=>(String(b.data)+String(b.criadoEm||"")).localeCompare(String(a.data)+String(a.criadoEm||"")));
+  $("#cxUltimo").textContent = lista.length ? fmtData(lista[0].data) : "—";
+  $("#dCaixaCard").classList.toggle("hidden", !lista.length && !responsaveisCaixa().length);
+  const resp=responsaveisCaixa().map(m=>m.nome.split(" ")[0]);
+  $("#cxQuem").textContent = `Todos podem ver. Só ${resp.length?resp.join(", ")+" (com a senha) ou ":""}o admin podem lançar valores.`;
+  let saldo=r.saldo;
+  $("#cxList").innerHTML = lista.length ? lista.map(c=>{
+    const ent=c.tipo!=="saida", linha=`<div class="row">
+      <div class="av" style="background:${ent?"var(--ok-bg)":"var(--bad-bg)"};color:${ent?"var(--ok)":"var(--bad)"};font-size:18px">${ent?"＋":"－"}</div>
+      <div class="main"><b>${esc(c.desc||(ent?"Entrada no caixa":"Retirada do caixa"))}</b><span>${fmtData(c.data)} · lançado por ${esc(c.por||"—")} · saldo depois: ${brl(saldo)}</span></div>
+      <b style="font-family:var(--display);font-size:17px;color:${ent?"var(--ok)":"var(--bad)"};font-variant-numeric:tabular-nums">${ent?"+":"−"} ${brl(c.valor)}</b>
+      ${S.admin?`<button class="btn sm dang" data-delcaixa="${esc(c.id)}">Excluir</button>`:""}</div>`;
+    saldo -= ent ? (Number(c.valor)||0) : -(Number(c.valor)||0);
+    return linha;
+  }).join("") : `<div class="empty">Nenhum valor lançado ainda.</div>`;
+}
+function abrirCaixa(){
+  const f=$("#fCaixa"); f.reset(); f.data.value=hojeISO(); $("#cxErro").textContent="";
+  const ops=responsaveisCaixa().map(m=>`<option value="${esc(m.id)}">${esc(m.nome)}</option>`);
+  if(S.admin) ops.unshift(`<option value="admin">Admin</option>`);
+  if(!ops.length){ toast("Marque a titular do PIX em Admin → Membros para ela poder lançar no caixa."); return; }
+  $("#cxQuemSel").innerHTML=ops.join(""); atualizarCxSenha(); open("#ovCaixa");
+}
+function atualizarCxSenha(){
+  const v=$("#cxQuemSel").value, m=S.membros.find(x=>x.id===v);
+  $("#cxSenhaBox").classList.toggle("hidden", v==="admin");
+  $("#fCaixa").senha.required = v!=="admin";
+  $("#cxSenhaNome").textContent = m ? m.nome.split(" ")[0] : "";
+}
+$("#cxQuemSel").addEventListener("change",atualizarCxSenha);
+$("#btnCaixaAdd").onclick=abrirCaixa;
+$("#fCaixa").onsubmit=async e=>{
+  e.preventDefault(); if(!requireDb()) return;
+  const f=e.target, quem=f.quem.value, err=$("#cxErro"); err.textContent="";
+  let por="Admin";
+  if(quem==="admin"){ if(!S.admin){ err.textContent="O modo admin está bloqueado."; return; } }
+  else{
+    const m=S.membros.find(x=>x.id===quem);
+    if(!m||!m.recebePix){ err.textContent="Este membro não pode lançar no caixa."; return; }
+    if(!m.senhaHash || !(await senhaOk(m,f.senha.value))){ err.textContent="Senha incorreta."; f.senha.value=""; f.senha.focus(); return; }
+    por=m.nome.split(" ")[0];
+  }
+  const valor=Number(f.valor.value)||0; if(valor<=0){ err.textContent="Informe um valor maior que zero."; return; }
+  if(f.tipo.value==="saida" && valor>caixaResumo().saldo+0.001){ err.textContent=`O saldo do caixa é ${brl(caixaResumo().saldo)}. Não dá para retirar mais que isso.`; return; }
+  const data={tipo:f.tipo.value, valor, data:f.data.value, desc:f.desc.value.trim(), por, porId:quem, criadoEm:new Date().toISOString()};
+  if(await salvar(()=>db.doc("caixa/"+novoId()).set(data), f.tipo.value==="saida"?"Retirada lançada no caixa":"Valor guardado no caixa")) close(f);
+};
+
 /* foto de perfil */
 const avatar = m => `<div class="av">${m&&m.foto?`<img src="${esc(m.foto)}" alt="">`:esc(iniciais(m&&m.nome))}</div>`;
 async function fotoPerfil(file){
@@ -808,7 +910,7 @@ function renderConsultas(){
 /* ---------- navegação ---------- */
 function goTab(t){
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
-  ["painel","pagamentos","membros","consultas","admin"].forEach(v=>$("#v-"+v).classList.toggle("hidden",v!==t));
+  ["painel","pagamentos","membros","consultas","caixa","admin"].forEach(v=>$("#v-"+v).classList.toggle("hidden",v!==t));
   if(t==="admin" && S.admin) fillConfig();
   try{ history.replaceState(null,"", t==="painel"?location.pathname:"#"+t);}catch(e){}
 }
@@ -1059,11 +1161,11 @@ $("#fConsulta").onsubmit=async e=>{
 };
 
 /* config */
-function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; }
+function fillConfig(){ const f=$("#fConfig"), c=S.config; f.operadora.value=c.operadora||""; f.valorMensal.value=c.valorMensal??""; f.diaVenc.value=c.diaVenc??10; f.vencQuando.value=c.vencQuando||"mesmo"; f.diasAguardando.value=c.diasAguardando??10; f.diasProximo.value=c.diasProximo??3; f.contrato.value=c.contrato||""; f.dataInicio.value=c.dataInicio||""; f.pix.value=c.pix||""; f.pixTipo.value=c.pixTipo||"CPF"; f.pixNome.value=c.pixNome||""; f.pixBanco.value=c.pixBanco||""; f.caixaNome.value=c.caixaNome||"Marcone Vagner"; }
 $("#fConfig").onsubmit=async e=>{
   e.preventDefault(); if(!S.admin||!requireDb()) return;
   const f=e.target;
-  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim()},{merge:true}),"Configurações salvas");
+  await salvar(()=>db.doc("config/plano").set({operadora:f.operadora.value.trim(), valorMensal:Number(f.valorMensal.value)||0, diaVenc:Number(f.diaVenc.value)||10, vencQuando:f.vencQuando.value, diasAguardando:Math.max(0,Number(f.diasAguardando.value)||0), diasProximo:Math.max(0,Number(f.diasProximo.value)||0), contrato:f.contrato.value.trim(), dataInicio:f.dataInicio.value, pix:f.pix.value.trim(), pixTipo:f.pixTipo.value, pixNome:f.pixNome.value.trim(), pixBanco:f.pixBanco.value.trim(), caixaNome:f.caixaNome.value.trim()||"Marcone Vagner"},{merge:true}),"Configurações salvas");
 };
 
 /* admin */
@@ -1142,10 +1244,11 @@ document.addEventListener("click",e=>{
     return;
   }
   const g=e.target.closest("[data-go]"); if(g){ e.preventDefault(); goTab(g.dataset.go); return; }
-  const t=e.target.closest("[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
+  const t=e.target.closest("[data-delcaixa],[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
   const d=t.dataset;
   const soAdmin = () => { if(!S.admin){ toast("Só o admin pode fazer isso."); goTab("admin"); return false; } return true; };
   if(d.pag!==undefined||d.pagadm!==undefined||d.recusar!==undefined||d.aprovar!==undefined||d.despagar!==undefined) pagX=d.x||null; pagMes=S.mes;
+  if(d.delcaixa){ if(!soAdmin()) return; const c=S.caixa.find(x=>x.id===d.delcaixa); confirmar("Excluir lançamento",`Excluir o lançamento de ${brl(c.valor)} (${fmtData(c.data)})? O saldo do caixa será recalculado.`,()=>requireDb()&&salvar(()=>db.doc("caixa/"+d.delcaixa).delete(),"Lançamento excluído")); return; }
   if(d.delextra){ if(!soAdmin()) return; const x=S.extras.find(e=>e.id===d.delextra); confirmar("Excluir cobrança",`Excluir a cobrança “${x.descricao}”? Ela deixa de aparecer para todos.`,()=>requireDb()&&salvar(()=>db.doc("extras/"+d.delextra).delete(),"Cobrança excluída")); }
   else if(d.pag) abrirPag(d.pag,false);
   else if(d.pagadm){ if(soAdmin()) abrirPag(d.pagadm,true); }
@@ -1160,7 +1263,7 @@ document.addEventListener("click",e=>{
 
 /* ---------- dados ---------- */
 render();
-const h=(location.hash||"").slice(1); if(["pagamentos","membros","consultas","admin"].includes(h)) goTab(h);
+const h=(location.hash||"").slice(1); if(["pagamentos","membros","consultas","caixa","admin"].includes(h)) goTab(h);
 
 /* ---------- sincronização ---------- */
 let ultimaSync=null, pendentesSync=false;
@@ -1248,6 +1351,7 @@ document.addEventListener("click",async e=>{
   const o2=once(); db.collection("membros").onSnapshot(s=>{ marcarSync(s.metadata); const vistos=new Set(); S.membros=s.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.nome).filter(m=>{ const c=soDigitos(m.cpf); if(!c) return true; if(vistos.has(c)) return false; vistos.add(c); return true; }); render(); o2(s); },fail);
   const o3=once(); db.collection("pagamentos").onSnapshot(s=>{ marcarSync(s.metadata); const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.pags=o; render(); o3(s); },fail);
   const o4=once(); db.collection("consultas").onSnapshot(s=>{ marcarSync(s.metadata); S.consultas=s.docs.map(d=>({id:d.id,...d.data()})); render(); o4(s); },fail);
+  db.collection("caixa").onSnapshot(s=>{ marcarSync(s.metadata); S.caixa=s.docs.map(d=>({id:d.id,...d.data()})); render(); },fail);
   db.collection("extras").onSnapshot(s=>{ marcarSync(s.metadata); S.extras=s.docs.map(d=>({id:d.id,...d.data()})); render(); },fail);
   db.collection("pagextras").onSnapshot(s=>{ marcarSync(s.metadata); const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.pagx=o; render(); },fail);
   const o5=once(); db.collection("meses").onSnapshot(s=>{ marcarSync(s.metadata); const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.meses=o; render(); o5(s); },fail);
