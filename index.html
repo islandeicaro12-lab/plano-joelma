@@ -212,7 +212,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <button data-t="membros">Membros</button>
     <button data-t="consultas">Consultas</button>
     <button data-t="caixa">Caixa reserva</button>
-    <button data-t="admin">🔒 Admin</button>
+    <button data-t="admin">🔒 Admin<span class="badge b-bad hidden" id="admPedidosN" style="margin-left:6px;padding:1px 7px"></span></button>
   </nav>
 
   <div id="status" class="note hidden" style="margin-bottom:14px"></div>
@@ -394,6 +394,10 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
           </form>
         </div>
       </div>
+      <div class="card hidden" style="margin-top:14px;border-color:var(--bad)" id="aPedidosCard">
+        <div class="sec-h"><h2>🔑 Pedidos de nova senha</h2></div>
+        <div class="list" id="aPedidos"></div>
+      </div>
       <div class="card" style="margin-top:14px">
         <div class="sec-h"><h2>Cadastro de novos membros</h2><span class="badge" id="cadStatus"></span></div>
         <div class="fg" style="grid-template-columns:auto 1fr auto;align-items:end">
@@ -470,7 +474,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <label class="f full" id="pgArqBox">Comprovante (foto ou PDF)<input name="arquivo" type="file" accept="image/*,application/pdf"></label>
     <div class="full sub" id="pgUpNote" style="color:var(--muted);font-size:13px"></div>
     <label class="f full">Observação<input name="obs"></label>
-    <label class="f full" id="pgSenhaBox"><span>🔒 Senha de <span id="pgNome"></span></span><input name="senha" type="password" autocomplete="current-password"></label>
+    <label class="f full" id="pgSenhaBox"><span>🔒 Senha de <span id="pgNome"></span></span><input name="senha" type="password" autocomplete="current-password"><a href="#" class="filelink" data-esqueci="pag" style="font-size:12.5px;font-weight:600;margin-top:2px">Esqueci minha senha</a></label>
     <div class="full" id="pgErro" style="color:var(--bad);font-size:13px"></div>
     <div class="mfoot full"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit" id="pgSave">Confirmar pagamento</button></div>
   </form>
@@ -520,9 +524,24 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
     <label class="f">Data<input name="data" type="date" required></label>
     <label class="f">Quem está lançando<select name="quem" id="cxQuemSel"></select></label>
     <label class="f full">Descrição<input name="desc" placeholder="Ex.: sobra de novembro, depósito, retirada para consulta…"></label>
-    <label class="f full" id="cxSenhaBox"><span>🔒 Senha de <span id="cxSenhaNome"></span></span><input name="senha" type="password" autocomplete="current-password"></label>
+    <label class="f full" id="cxSenhaBox"><span>🔒 Senha de <span id="cxSenhaNome"></span></span><input name="senha" type="password" autocomplete="current-password"><a href="#" class="filelink" data-esqueci="caixa" style="font-size:12.5px;font-weight:600;margin-top:2px">Esqueci minha senha</a></label>
     <div class="full" id="cxErro" style="color:var(--bad);font-size:13px"></div>
     <div class="mfoot full"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit" id="cxSave">Lançar</button></div>
+  </form>
+</div></div>
+
+<div class="ov" id="ovEsqueci"><div class="modal">
+  <h3>Esqueci minha senha</h3>
+  <form id="fEsqueci" class="fg" style="grid-template-columns:1fr">
+    <label class="f">Seu nome<select name="membro" id="esqMembro" required></select></label>
+    <div id="esqInfo" class="note" style="font-size:13.5px"></div>
+    <label class="f" id="esqObsBox">Recado para o admin (opcional)<input name="obs" placeholder="Ex.: esqueci a senha, pode liberar?"></label>
+    <div id="esqNovaBox" class="fg hidden" style="grid-template-columns:1fr 1fr">
+      <label class="f">Sua nova senha<input name="nova" type="password" autocomplete="new-password" minlength="4"></label>
+      <label class="f">Confirmar<input name="nova2" type="password" autocomplete="new-password"></label>
+    </div>
+    <div id="esqErro" style="color:var(--bad);font-size:13px"></div>
+    <div class="mfoot" style="margin-top:0"><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri" type="submit" id="esqBtn">Pedir liberação</button></div>
   </form>
 </div></div>
 
@@ -552,7 +571,7 @@ const iniciais = n => String(n||"?").trim().split(/\s+/).filter(Boolean).slice(0
 const toast = msg => { const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2600); };
 const status = (msg, err) => { const s=$("#status"); if(!msg){s.classList.add("hidden");return;} s.textContent=msg; s.className="note"+(err?" err":""); };
 
-const S = { caixa:[], extras:[], pagx:{}, comps:{}, admin:false, adminCfg:{}, mes: mesKey(new Date()), config:{valorMensal:0,diaVenc:10}, membros:[], pags:{}, consultas:[], meses:{}, filtro:"todas", ready:false };
+const S = { pedidos:[], caixa:[], extras:[], pagx:{}, comps:{}, admin:false, adminCfg:{}, mes: mesKey(new Date()), config:{valorMensal:0,diaVenc:10}, membros:[], pags:{}, consultas:[], meses:{}, filtro:"todas", ready:false };
 let db=null, assets=null, canWrite=true;
 
 /* ---------- cálculos ---------- */
@@ -605,7 +624,7 @@ function render(){
   if(!S.mesManual) S.mes=mesPadrao();
   $("#mLabel").textContent = mesNome(S.mes).replace(/^./,c=>c.toUpperCase());
   $("#sub").textContent = S.config.operadora ? `${S.config.operadora} · vence dia ${S.config.diaVenc||"—"}${S.config.vencQuando==="seguinte"?" do mês seguinte":""}${S.config.dataInicio?" · desde "+fmtData(S.config.dataInicio):""}` : "Acompanhamento de pagamentos e consultas";
-  renderPainel(); renderPagamentos(); renderExtras(); renderHistorico(); renderCadastro(); renderCaixa(); renderMembros(); renderConsultas(); renderAdmin();
+  renderPainel(); renderPagamentos(); renderExtras(); renderHistorico(); renderCadastro(); renderCaixa(); renderPedidos(); renderMembros(); renderConsultas(); renderAdmin();
 }
 
 const corSit = {"b-ok":"#3FD3A4","b-warn":"#F2C14E","b-prox":"#FF9A57","b-bad":"#FF6B81","b-info":"#8FB1FF","b-n":"#93A5C2"};
@@ -671,6 +690,71 @@ let hSel=null;
 /* titular do PIX: recebe o dinheiro, então confirma o pagamento só com a senha (sem comprovante) */
 const ehTitularPix = id => { const m=S.membros.find(x=>x.id===id); return !!(m&&m.recebePix); };
 const jaConfirmou = (p,id) => !!(p && p.pago && (p.comprovanteId || ehTitularPix(id)));
+/* ---------- esqueci minha senha ----------
+   O admin NÃO vê nem cria a senha: ele só libera a troca por 24 h;
+   quem cria a senha nova é o próprio membro. */
+const LIBERA_MS = 24*60*60*1000;
+const pedidoDe = id => S.pedidos.find(p=>p.id===id);
+const liberado = p => !!(p && p.liberadoEm && (Date.now()-Date.parse(p.liberadoEm)) < LIBERA_MS);
+let esqModo="pedir";
+function abrirEsqueci(idSugerido){
+  const f=$("#fEsqueci"); f.reset(); $("#esqErro").textContent="";
+  const ms=membrosOrd().filter(m=>m.ativo!==false);
+  $("#esqMembro").innerHTML=`<option value="" disabled ${idSugerido?"":"selected"}>Escolha seu nome…</option>`+ms.map(m=>`<option value="${esc(m.id)}"${m.id===idSugerido?" selected":""}>${esc(m.nome)}</option>`).join("");
+  pintarEsqueci(); open("#ovEsqueci");
+}
+function pintarEsqueci(){
+  const id=$("#esqMembro").value, p=id?pedidoDe(id):null, info=$("#esqInfo"), btn=$("#esqBtn");
+  $("#esqErro").textContent="";
+  if(!id){ esqModo="pedir"; info.textContent="Escolha o seu nome. O admin vai liberar a troca e você mesmo cria a senha nova; ninguém mais fica sabendo dela."; $("#esqObsBox").classList.add("hidden"); $("#esqNovaBox").classList.add("hidden"); btn.disabled=true; btn.textContent="Pedir liberação"; return; }
+  btn.disabled=false;
+  if(liberado(p)){
+    esqModo="criar";
+    const ate=new Date(Date.parse(p.liberadoEm)+LIBERA_MS);
+    info.textContent=`✅ O admin liberou a troca. Crie a sua senha nova agora (vale até ${ate.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}).`;
+    $("#esqObsBox").classList.add("hidden"); $("#esqNovaBox").classList.remove("hidden"); btn.textContent="Salvar minha nova senha";
+  } else if(p){
+    esqModo="aguardar";
+    info.textContent="⏳ Seu pedido já foi enviado. Aguarde o admin liberar e depois volte aqui para criar a senha nova.";
+    $("#esqObsBox").classList.add("hidden"); $("#esqNovaBox").classList.add("hidden"); btn.textContent="Fechar";
+  } else {
+    esqModo="pedir";
+    info.textContent="O admin vai receber o seu pedido e liberar a troca. Depois você volta aqui e cria a senha nova; o admin não fica sabendo dela.";
+    $("#esqObsBox").classList.remove("hidden"); $("#esqNovaBox").classList.add("hidden"); btn.textContent="Pedir liberação";
+  }
+}
+$("#esqMembro").addEventListener("change",pintarEsqueci);
+$("#fEsqueci").onsubmit=async e=>{
+  e.preventDefault(); const f=e.target, id=f.membro.value, m=S.membros.find(x=>x.id===id), err=$("#esqErro");
+  if(esqModo==="aguardar"){ close(f); return; }
+  if(!requireDb()) return;
+  if(!m){ err.textContent="Escolha o seu nome."; return; }
+  if(esqModo==="pedir"){
+    if(await salvar(()=>db.doc("pedidosSenha/"+id).set({membroId:id, nome:m.nome, obs:f.obs.value.trim(), criadoEm:new Date().toISOString(), liberadoEm:null}),"Pedido enviado ao admin")) close(f);
+    return;
+  }
+  // criar
+  const p=pedidoDe(id);
+  if(!liberado(p)){ err.textContent="A liberação expirou ou foi cancelada. Peça de novo ao admin."; pintarEsqueci(); return; }
+  if(f.nova.value.length<4){ err.textContent="A senha precisa ter pelo menos 4 caracteres."; return; }
+  if(f.nova.value!==f.nova2.value){ err.textContent="As senhas não conferem."; return; }
+  const nova=await novaSenha(f.nova.value);
+  if(await salvar(async()=>{ await db.doc("membros/"+id).update(nova); await db.doc("pedidosSenha/"+id).delete(); },"Pronto! Sua senha nova já vale.")) close(f);
+};
+function renderPedidos(){
+  const pend=S.pedidos.filter(p=>!liberado(p)), b=$("#admPedidosN");
+  b.textContent=pend.length; b.classList.toggle("hidden",!pend.length);
+  $("#aPedidosCard").classList.toggle("hidden",!S.pedidos.length||!S.admin);
+  if(!S.admin) return;
+  $("#aPedidos").innerHTML=[...S.pedidos].sort((a,c)=>String(a.criadoEm).localeCompare(String(c.criadoEm))).map(p=>{
+    const m=S.membros.find(x=>x.id===p.id), lib=liberado(p);
+    const ate = lib ? new Date(Date.parse(p.liberadoEm)+LIBERA_MS).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
+    return `<div class="row">${avatar(m||{nome:p.nome})}<div class="main"><b>${esc(p.nome)} ${lib?'<span class="badge b-ok">Liberado</span>':'<span class="badge b-warn">Aguardando você</span>'}</b>
+      <span>Pediu em ${fmtData(String(p.criadoEm).slice(0,10))}${p.obs?` · “${esc(p.obs)}”`:""}${lib?` · a pessoa pode criar a senha até ${ate}`:""}</span></div>
+      <div class="actions">${lib?`<button class="btn sm" data-ignorapedido="${esc(p.id)}">Cancelar liberação</button>`:`<button class="btn sm pri" data-liberar="${esc(p.id)}">Liberar troca de senha</button><button class="btn sm" data-ignorapedido="${esc(p.id)}">Ignorar</button>`}</div></div>`;
+  }).join("");
+}
+
 /* ---------- caixa reserva ---------- */
 const caixaNome = () => S.config.caixaNome || "Marcone Vagner";
 const responsaveisCaixa = () => S.membros.filter(m=>m.recebePix && m.ativo!==false);
@@ -981,7 +1065,9 @@ function abrirMembro(id){
   $("#mFotoBox").classList.toggle("hidden",!S.admin);
   pintarFotoPrev(m?m.foto:null, f.nome.value);
   $("#mErro").textContent="";
-  $("#mSenhaHint").textContent = m&&m.senhaHash ? "— deixe em branco para manter a atual" : "— será pedida para registrar pagamentos e enviar comprovantes (mín. 4 caracteres)";
+  const temSenha=!!(m&&m.senhaHash);
+  document.querySelectorAll("#fMembro [name=senha],#fMembro [name=senha2]").forEach(x=>x.closest("label").classList.toggle("hidden",temSenha));
+  $("#mSenhaHint").innerHTML = temSenha ? `— só a própria pessoa troca a senha. ${S.admin?`<a href="#" class="filelink" data-liberar="${esc(m.id)}">Liberar troca de senha</a>`:""}` : "— será pedida para registrar pagamentos e enviar comprovantes (mín. 4 caracteres)";
   f.senha.required = !(m&&m.senhaHash);
   open("#ovMembro"); setTimeout(()=>f.nome.focus(),50);
 }
@@ -1244,10 +1330,16 @@ document.addEventListener("click",e=>{
     return;
   }
   const g=e.target.closest("[data-go]"); if(g){ e.preventDefault(); goTab(g.dataset.go); return; }
-  const t=e.target.closest("[data-delcaixa],[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
+  const esq=e.target.closest("[data-esqueci]");
+  if(esq){ e.preventDefault(); const w=esq.dataset.esqueci; const sug = w==="pag" ? pagMembro : ($("#cxQuemSel").value!=="admin"?$("#cxQuemSel").value:null);
+    document.querySelectorAll(".ov.on").forEach(o=>o.classList.remove("on")); abrirEsqueci(sug); return; }
+  const t=e.target.closest("[data-liberar],[data-ignorapedido],[data-delcaixa],[data-delextra],[data-pag],[data-pagadm],[data-recusar],[data-aprovar],[data-despagar],[data-edmembro],[data-delmembro],[data-edcons],[data-delcons]"); if(!t) return;
   const d=t.dataset;
   const soAdmin = () => { if(!S.admin){ toast("Só o admin pode fazer isso."); goTab("admin"); return false; } return true; };
   if(d.pag!==undefined||d.pagadm!==undefined||d.recusar!==undefined||d.aprovar!==undefined||d.despagar!==undefined) pagX=d.x||null; pagMes=S.mes;
+  if(d.liberar){ if(!soAdmin()) return; const id=d.liberar, p=pedidoDe(id)||{};
+    salvar(()=>db.doc("pedidosSenha/"+id).set({membroId:id, nome:p.nome||(S.membros.find(x=>x.id===id)||{}).nome||"", obs:p.obs||"", criadoEm:p.criadoEm||new Date().toISOString(), liberadoEm:new Date().toISOString()}),"Troca liberada por 24 h. Avise a pessoa para criar a senha em “Esqueci minha senha”."); return; }
+  if(d.ignorapedido){ if(!soAdmin()) return; salvar(()=>db.doc("pedidosSenha/"+d.ignorapedido).delete(),"Pedido removido"); return; }
   if(d.delcaixa){ if(!soAdmin()) return; const c=S.caixa.find(x=>x.id===d.delcaixa); confirmar("Excluir lançamento",`Excluir o lançamento de ${brl(c.valor)} (${fmtData(c.data)})? O saldo do caixa será recalculado.`,()=>requireDb()&&salvar(()=>db.doc("caixa/"+d.delcaixa).delete(),"Lançamento excluído")); return; }
   if(d.delextra){ if(!soAdmin()) return; const x=S.extras.find(e=>e.id===d.delextra); confirmar("Excluir cobrança",`Excluir a cobrança “${x.descricao}”? Ela deixa de aparecer para todos.`,()=>requireDb()&&salvar(()=>db.doc("extras/"+d.delextra).delete(),"Cobrança excluída")); }
   else if(d.pag) abrirPag(d.pag,false);
@@ -1351,6 +1443,7 @@ document.addEventListener("click",async e=>{
   const o2=once(); db.collection("membros").onSnapshot(s=>{ marcarSync(s.metadata); const vistos=new Set(); S.membros=s.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.nome).filter(m=>{ const c=soDigitos(m.cpf); if(!c) return true; if(vistos.has(c)) return false; vistos.add(c); return true; }); render(); o2(s); },fail);
   const o3=once(); db.collection("pagamentos").onSnapshot(s=>{ marcarSync(s.metadata); const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.pags=o; render(); o3(s); },fail);
   const o4=once(); db.collection("consultas").onSnapshot(s=>{ marcarSync(s.metadata); S.consultas=s.docs.map(d=>({id:d.id,...d.data()})); render(); o4(s); },fail);
+  db.collection("pedidosSenha").onSnapshot(s=>{ marcarSync(s.metadata); S.pedidos=s.docs.map(d=>({id:d.id,...d.data()})); render(); },()=>{});
   db.collection("caixa").onSnapshot(s=>{ marcarSync(s.metadata); S.caixa=s.docs.map(d=>({id:d.id,...d.data()})); render(); },fail);
   db.collection("extras").onSnapshot(s=>{ marcarSync(s.metadata); S.extras=s.docs.map(d=>({id:d.id,...d.data()})); render(); },fail);
   db.collection("pagextras").onSnapshot(s=>{ marcarSync(s.metadata); const o={}; s.docs.forEach(d=>o[d.id]=d.data()); S.pagx=o; render(); },fail);
