@@ -473,6 +473,7 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
   <form id="fPag" class="fg">
     <label class="f full" id="pgMesBox">📅 Mês de referência (qual mensalidade está sendo paga)<select id="pgMes"></select></label>
     <label class="f full">Seu nome<select name="membro" id="pgMembro" required></select></label>
+    <label class="f full hidden" id="pgQuemBox">Quem está enviando<select id="pgQuem"></select></label>
     <label class="f">Valor pago (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
     <label class="f">Data do pagamento<input name="data" type="date" required></label>
     <label class="f full" id="pgArqBox">Comprovante (foto ou PDF)<input name="arquivo" type="file" accept="image/*,application/pdf"></label>
@@ -679,7 +680,7 @@ function renderPainel(){
 
   $("#dPeople").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":m.recebePix?" · ✔ confirmado pela titular do PIX":""}${difCota(p,S.mes)}${seloVerif(p)}`
+    const det = p&&p.pago ? `${brl(p.valor)} pago em ${fmtData(p.data)}${p.comprovanteId?" · 📎 comprovante":m.recebePix?" · ✔ confirmado pela titular do PIX":""}${difCota(p,S.mes)}${seloVerif(p)}${p&&p.enviadoPor?` · enviado por ${esc(p.enviadoPor)}`:""}`
       : p&&p.recusado ? "Comprovante recusado, reenviar" : `${brl(cota)} até ${venc.slice(0,5)}`;
     return `<div class="person">${avatar(m)}<div class="nm">${esc(m.nome)}<small>${det}</small></div><span class="badge ${s.cls}">${s.txt}</span></div>`;
   }).join("") : `<div class="empty">Nenhum membro ainda. <a href="#" data-go="membros" class="filelink">Adicionar membros</a></div>`;
@@ -1004,7 +1005,7 @@ function renderPagamentos(){
   const at=ativos();
   $("#pList").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}`
+    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}${p&&p.enviadoPor?` · enviado por ${esc(p.enviadoPor)}`:""}`
       : p&&p.recusado ? `<span style="color:var(--bad)">❌ Recusado: ${esc(p.motivoRecusa||"sem motivo informado")}</span>` : `Cota: ${brl(cota)}`;
     const acts = p&&p.pago
       ? (p.comprovanteId ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Enviado</span>` : m.recebePix ? `<span style="font-size:12px;color:var(--ok);font-weight:600">✔ Confirmado</span>` : `<button class="btn sm" data-pag="${esc(m.id)}">Enviar comprovante</button>`)
@@ -1073,7 +1074,7 @@ function renderAdmin(){
   const at=ativos();
   $("#aPags").innerHTML = at.length ? at.map(m=>{
     const s=situacao(S.mes,m.id), p=pagDe(S.mes,m.id);
-    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}`
+    const info = p&&p.pago ? `${brl(p.valor)} em ${fmtData(p.data)}${p.obs?" · "+esc(p.obs):""}${difCota(p,S.mes)}${seloVerif(p)}${p&&p.enviadoPor?` · enviado por ${esc(p.enviadoPor)}`:""}`
       : p&&p.recusado ? `<span style="color:var(--bad)">Recusado em ${fmtData((p.recusadoEm||"").slice(0,10))}: ${esc(p.motivoRecusa||"sem motivo")}</span>` : "Sem pagamento registrado";
     return `<div class="row">${avatar(m)}<div class="main"><b>${esc(m.nome)}</b><span>${info}</span></div>${comprovanteHtml(p)}<span class="badge ${s.cls}">${s.txt}</span>
       <div class="actions">${p&&p.pago&&Math.abs((Number(p.valor)||0)-cotaMes(S.mes))>=0.01?`<button class="btn sm" data-ajustar="${esc(m.id)}">Ajustar para ${brl(cotaMes(S.mes))}</button>`:""}<button class="btn sm" data-pagadm="${esc(m.id)}">${p&&p.pago?"Editar":"Registrar"}</button>${p&&p.pago?`<button class="btn sm dang" data-recusar="${esc(m.id)}">Recusar</button>`:""}${p&&p.recusado?`<button class="btn sm" data-aprovar="${esc(m.id)}">Aprovar</button>`:""}${p?`<button class="btn sm dang" data-despagar="${esc(m.id)}">Excluir</button>`:""}</div></div>`;
@@ -1264,13 +1265,37 @@ function preencherPag(id){
   $("#pgUpNote").textContent = assets ? "Anexe a foto (é reduzida automaticamente) ou um PDF de até 700 KB." : "O envio de arquivos não está disponível para o seu acesso.";
   if(!m) return;
   if(pagOrigem && pagOrigem.id===id && pagOrigem.mes!==pagMes) $("#pgErro").innerHTML=`<span style="color:var(--teal)">↪ Este pagamento será movido de ${esc(mesNome(pagOrigem.mes))} para ${esc(mesNome(pagMes))}.</span>`;
-  const tit = !!m.recebePix;
-  $("#pgArqBox").classList.toggle("hidden", tit && !pagViaAdmin);
-  $("#pgUpNote").textContent = tit && !pagViaAdmin ? "💠 Você é a titular da chave PIX: não precisa de comprovante. É só confirmar com a sua senha." : $("#pgUpNote").textContent;
-  $("#pgSave").textContent = tit && !pagViaAdmin ? "Confirmar pagamento" : "Confirmar pagamento";
-  if(!pagViaAdmin && jaConfirmou(p,id)){ $("#pgErro").textContent = tit ? "O pagamento deste mês já foi confirmado." : ctxJa(); save.disabled=true; return; }
-  if(!m.senhaHash && !pagViaAdmin){ $("#pgErro").textContent="Este membro ainda não tem senha. Peça ao admin para criar uma (Admin → Membros → Editar)."; save.disabled=true; $("#pgSenhaBox").classList.add("hidden"); f.senha.required=false; }
+  // quem está enviando: o próprio membro, a titular do PIX (por ele) ou o admin — cada um com a própria senha
+  const ops=[`<option value="self">${esc(m.nome.split(" ")[0])} (o próprio membro)</option>`];
+  S.membros.filter(x=>x.recebePix && x.ativo!==false && x.id!==m.id).forEach(x=>ops.push(`<option value="${esc(x.id)}">${esc(x.nome.split(" ")[0])} (titular do PIX)</option>`));
+  if(S.adminCfg && S.adminCfg.senhaHash) ops.push(`<option value="admin">Admin</option>`);
+  $("#pgQuem").innerHTML=ops.join("");
+  $("#pgQuemBox").classList.toggle("hidden", pagViaAdmin || ops.length<2);
+  if(!pagViaAdmin && jaConfirmou(p,id)){ $("#pgErro").textContent = m.recebePix ? "O pagamento deste mês já foi confirmado." : ctxJa(); save.disabled=true; return; }
+  atualizarQuem();
 }
+function quemEnvia(){
+  const v=$("#pgQuem").value||"self", m=S.membros.find(x=>x.id===pagMembro);
+  if(v==="admin") return {tipo:"admin", nome:"Admin", cred:S.adminCfg};
+  if(v==="self") return {tipo:"self", nome:m?m.nome.split(" ")[0]:"", cred:m};
+  const t=S.membros.find(x=>x.id===v); return {tipo:"titular", nome:t?t.nome.split(" ")[0]:"", cred:t};
+}
+function atualizarQuem(){
+  const f=$("#fPag"), m=S.membros.find(x=>x.id===pagMembro), save=$("#pgSave"); if(!m||pagViaAdmin) return;
+  const q=quemEnvia(), semArquivo = q.tipo==="self" && !!m.recebePix;
+  $("#pgNome").textContent = q.nome;
+  $("#pgArqBox").classList.toggle("hidden", semArquivo);
+  $("#pgUpNote").textContent = semArquivo ? "💠 Você é a titular da chave PIX: não precisa de comprovante. É só confirmar com a sua senha."
+    : q.tipo==="self" ? (assets ? "Anexe a foto (é reduzida automaticamente) ou um PDF de até 700 KB." : "O envio de arquivos não está disponível para o seu acesso.")
+    : `Anexe o comprovante de ${m.nome.split(" ")[0]} e confirme com a senha ${q.tipo==="admin"?"de admin":"de "+q.nome}.`;
+  $("#pgSenhaBox").classList.remove("hidden"); f.senha.required=true; save.disabled=false;
+  if(!$("#pgErro").innerHTML.includes("movido")) $("#pgErro").textContent="";
+  if(!q.cred || !q.cred.senhaHash){
+    $("#pgErro").textContent = q.tipo==="self" ? "Este membro ainda não tem senha. Escolha a titular do PIX ou o admin em “Quem está enviando”, ou peça ao admin para liberar a troca de senha." : "Esta pessoa ainda não tem senha cadastrada.";
+    save.disabled=true; $("#pgSenhaBox").classList.add("hidden"); f.senha.required=false;
+  }
+}
+$("#pgQuem").addEventListener("change",()=>{ $("#fPag").senha.value=""; atualizarQuem(); });
 $("#pgMembro").addEventListener("change",e=>preencherPag(e.target.value));
 $("#pgMes").addEventListener("change",e=>{ pagMes=e.target.value; const id=pagMembro; listarMembrosPag(id); preencherPag(id); });
 $("#btnPainelComp").onclick=()=>{ pagX=null; abrirPag(null,false); };
@@ -1289,9 +1314,13 @@ $("#fPag").onsubmit=async e=>{
   if(!pagViaAdmin){
     try{ const atual=await db.doc(path).get(); const a=atual.exists?atual.data():null;
       if(jaConfirmou(a,id)){ $("#pgErro").textContent = ehTitularPix(id) ? "O pagamento deste mês já foi confirmado." : ctxJa(); return; } }catch(x){}
-    if(!file && !ehTitularPix(id)){ $("#pgErro").textContent="Anexe o comprovante do pagamento."; return; }
+    const q0=quemEnvia();
+    if(!file && !(q0.tipo==="self" && ehTitularPix(id))){ $("#pgErro").textContent="Anexe o comprovante do pagamento."; return; }
   }
-  if(!pagViaAdmin && (!mm||!mm.senhaHash||!(await senhaOk(mm, f.senha.value)))){ $("#pgErro").textContent="Senha incorreta."; f.senha.value=""; f.senha.focus(); return; }
+  const q = pagViaAdmin ? {tipo:"admin", nome:"Admin"} : quemEnvia();
+  if(!pagViaAdmin && (!q.cred||!q.cred.senhaHash||!(await senhaOk(q.cred, f.senha.value)))){ $("#pgErro").textContent = q.tipo==="admin" ? "Senha de admin incorreta." : `Senha de ${q.nome} incorreta.`; f.senha.value=""; f.senha.focus(); return; }
+  data.enviadoPor = q.tipo==="self" ? null : q.nome;
+  data.confirmadoPelaTitular = q.tipo==="self" && ehTitularPix(id) && !pagViaAdmin;
   btn.disabled=true; btn.textContent="Salvando…";
   try{
     if(file){
