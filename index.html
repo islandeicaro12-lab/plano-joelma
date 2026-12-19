@@ -403,6 +403,16 @@ label.f input:focus,label.f select:focus,label.f textarea:focus{outline:3px soli
         <div class="list" id="aPedidos"></div>
       </div>
       <div class="card" style="margin-top:14px">
+        <div class="sec-h"><h2>Mover pagamentos de um mês para outro</h2></div>
+        <div style="color:var(--muted);font-size:13px;margin:-6px 0 10px">Use quando os pagamentos foram registrados no mês errado. Move todos de uma vez, com valores, datas e comprovantes.</div>
+        <div class="fg" style="grid-template-columns:1fr 1fr auto;align-items:end">
+          <label class="f">De<select id="mvDe"></select></label>
+          <label class="f">Para<select id="mvPara"></select></label>
+          <button class="btn pri" type="button" id="mvBtn">Mover</button>
+        </div>
+        <div style="font-size:13px;margin-top:8px" id="mvInfo"></div>
+      </div>
+      <div class="card" style="margin-top:14px">
         <div class="sec-h"><h2>Cadastro de novos membros</h2><span class="badge" id="cadStatus"></span></div>
         <div class="fg" style="grid-template-columns:auto 1fr auto;align-items:end">
           <label class="f" style="flex-direction:row;align-items:center;gap:10px;color:var(--ink);font-size:15px;padding-bottom:10px"><input type="checkbox" id="cadBloq" style="width:20px;height:20px"> Bloquear novos cadastros</label>
@@ -634,8 +644,7 @@ function resumo(k){
 /* mês mostrado por padrão: o que tem o próximo vencimento (de hoje em diante) */
 function mesPadrao(){
   const hoje=mesKey(new Date()), ant=addMes(hoje,-1);
-  // se um mês já vencido teve pagamentos registrados mas ainda falta alguém, continua mostrando ele (em atraso)
-  for(const k of [addMes(hoje,-2),ant,hoje]){ if(!antesDoInicio(k) && diasPara(k)<0){ const r=resumo(k); if(r.nPago>0 && r.nPago<r.n) return k; } }
+  // o painel abre sempre na próxima mensalidade a vencer; atraso do mês anterior aparece como aviso
   for(let i=-1;i<=14;i++){ const k=addMes(hoje,i); if(!antesDoInicio(k) && diasPara(k)>=0) return k; }
   return hoje;
 }
@@ -833,6 +842,37 @@ async function verificarArquivo(){
 }
 $("#fPag").arquivo.addEventListener("change",verificarArquivo);
 const seloVerif = p => !p||!p.verificacao ? "" : p.verificacao.status==="confere" ? ` · <span style="color:var(--ok);font-weight:600">🔎 comprovante confere</span>` : p.verificacao.status==="nao_confere" ? ` · <span style="color:var(--warn);font-weight:600">⚠ valor do comprovante não confere (lido: ${(p.verificacao.valores||[]).map(brl).join(", ")||"nenhum"})</span>` : "";
+
+/* ---------- mover pagamentos entre meses (admin) ---------- */
+function pagsDoMes(k){ return Object.entries(S.pags).filter(([key,p])=>p && (p.mes===k || key.startsWith(k+"_"))).map(([key,p])=>({key,p})); }
+function pintarMover(){
+  const de=$("#mvDe"), para=$("#mvPara"); if(!de) return;
+  const vDe=de.value, vPara=para.value;
+  const comPag=[...new Set(Object.values(S.pags).map(p=>p.mes).filter(Boolean))].sort().reverse();
+  de.innerHTML = comPag.length ? comPag.map(k=>`<option value="${k}">${esc(mesNome(k).replace(/^./,c=>c.toUpperCase()))} (${pagsDoMes(k).length})</option>`).join("") : `<option value="">Nenhum pagamento</option>`;
+  if(vDe && comPag.includes(vDe)) de.value=vDe;
+  para.innerHTML = opcoesMes(vPara || (de.value ? addMes(de.value,1) : S.mes));
+  const n=pagsDoMes(de.value).length;
+  $("#mvInfo").textContent = de.value && para.value && de.value!==para.value ? `${n} pagamento${n===1?"":"s"} de ${mesNome(de.value)} ${n===1?"vai":"vão"} para ${mesNome(para.value)}.` : "";
+}
+["mvDe","mvPara"].forEach(id=>document.getElementById(id).addEventListener("change",pintarMover));
+$("#mvBtn").onclick=()=>{
+  if(!S.admin||!requireDb()) return;
+  const de=$("#mvDe").value, para=$("#mvPara").value;
+  if(!de||!para||de===para){ toast("Escolha meses diferentes."); return; }
+  const lista=pagsDoMes(de), conflito=lista.filter(({p})=>pagDe(para,p.membroId));
+  confirmar("Mover pagamentos", `Mover ${lista.length} pagamento(s) de ${mesNome(de)} para ${mesNome(para)}?${conflito.length?` ${conflito.length} membro(s) já têm pagamento em ${mesNome(para)} e serão pulados.`:""}`, async()=>{
+    let ok=0;
+    await salvar(async()=>{
+      for(const {key,p} of lista){
+        if(pagDe(para,p.membroId)) continue;
+        await db.doc("pagamentos/"+para+"_"+p.membroId).set(Object.assign({},p,{mes:para, movidoDe:de, movidoEm:new Date().toISOString()}));
+        await db.doc("pagamentos/"+key).delete(); ok++;
+      }
+    }, `${lista.length-conflito.length} pagamento(s) movido(s) para ${mesNome(para)}`);
+    S.mesManual=true; S.mes=para; render();
+  });
+};
 
 /* ---------- caixa reserva ---------- */
 const caixaNome = () => S.config.caixaNome || "Marcone Vagner";
@@ -1067,6 +1107,7 @@ function renderAdmin(){
   $("#admSenha2Box").classList.toggle("hidden",!semSenha);
   $("#admBtn").textContent = semSenha ? "Criar senha e entrar" : "Entrar";
   if(!S.admin) return;
+  if(document.activeElement!==$("#mvDe") && document.activeElement!==$("#mvPara")) pintarMover();
   if(document.activeElement!==$("#cadLimite") && document.activeElement!==$("#cadBloq")){ $("#cadBloq").checked=!!S.config.cadastroBloqueado; $("#cadLimite").value=S.config.limiteMembros||""; }
   $("#aMes").textContent=mesNome(S.mes); $("#aMesSel").innerHTML=opcoesMes(S.mes);
   const ms=membrosOrd();
